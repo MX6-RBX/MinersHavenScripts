@@ -1,8 +1,5 @@
 --[[ This was made by MX6, and contributed by A4.
-     HAPPY NOVEMBER 2K26
->>>>> UPDATES BY MX6 <<<<<<<  / THANKS! \
-	658
-	828-831
+     Merry Christmas!
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
@@ -32,13 +29,6 @@ local function DestroyHubGuis()
 	end)
 	pcall(function()
 		if gethui then wipe(gethui()) end
-	end)
-	pcall(function()
-		for _, child in ipairs(game:GetService("Workspace"):GetDescendants()) do
-			if child:IsA("BillboardGui") and child.Name == "GUi" then
-				child:Destroy()
-			end
-		end
 	end)
 end
 DestroyHubGuis()
@@ -98,29 +88,37 @@ local function HubAlive()
 end
 
 local function HttpGetText(url)
-	local httpRequest = request or http_request
-	if type(httpRequest) ~= "function" then
-		error("Executor HTTP request API is unavailable")
+	local candidates = {}
+	if type(request) == "function" then table.insert(candidates, request) end
+	if type(http_request) == "function" then table.insert(candidates, http_request) end
+	if syn and type(syn.request) == "function" then table.insert(candidates, syn.request) end
+	if http and type(http.request) == "function" then table.insert(candidates, http.request) end
+	if fluxus and type(fluxus.request) == "function" then table.insert(candidates, fluxus.request) end
+	for _, httpRequest in ipairs(candidates) do
+		local ok, response = pcall(httpRequest, {Url = url, Method = "GET"})
+		if ok then
+			if type(response) == "string" then return response end
+			if type(response) == "table" then
+				local body = response.Body or response.body
+				local code = tonumber(response.StatusCode or response.Status or response.status_code)
+				if type(body) == "string" and (response.Success == true or response.success == true or not code or (code >= 200 and code < 300)) then return body end
+			end
+		end
 	end
-	local response = httpRequest({Url = url, Method = "GET"})
-	if type(response) ~= "table" or response.Success ~= true or type(response.Body) ~= "string" then
-		error("HTTP request failed for " .. url .. ": " .. tostring(response and response.StatusCode))
-	end
-	return response.Body
+	local ok, body = pcall(function() return game:HttpGet(url) end)
+	if ok and type(body) == "string" then return body end
+	error("No supported HTTP method could fetch " .. url .. ": " .. tostring(body))
 end
 
 local function LoadExternal(url)
 	local source = HttpGetText(url)
 	local chunk, compileError = loadstring(source)
-	if type(chunk) ~= "function" then
-		error("Failed to compile " .. url .. ": " .. tostring(compileError))
-	end
+	if type(chunk) ~= "function" then error("Failed to compile " .. url .. ": " .. tostring(compileError)) end
 	return chunk()
 end
 
 local Chat = game:GetService("TextChatService")
 local TeleportService = game:GetService("TeleportService")
-local SoundService = game:GetService("SoundService")
 local Player = game.Players.LocalPlayer
 local Rayfield = LoadExternal("https://sirius.menu/rayfield")
 local MainUi = Rayfield:CreateWindow({
@@ -144,7 +142,7 @@ local MainUi = Rayfield:CreateWindow({
 
 	Discord = {
 		Enabled = false, 
-		Invite = "discord.gg/eCQnApxxgd", 
+		Invite = "discord.gg/eCQnApxxgd", -- please join thanks
 		RememberJoins = true
 	},
 
@@ -231,8 +229,6 @@ local OldMinersHavenTheme = {
 
 local OldMHStyleActive = false
 local OldMHDescConns = {}
-local OldMHInputConns = {}
-local OldMHStyledInputs = {}
 local OldMHRestylePending = false
 
 local function FindRayfieldRoots()
@@ -261,12 +257,15 @@ local function FindRayfieldRoots()
 end
 
 local function FindUiByName(name)
-	local playerGui = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui")
-	if playerGui and playerGui:FindFirstChild(name) then return playerGui:FindFirstChild(name) end
+	local lp = game:GetService("Players").LocalPlayer
+	local playerGui = lp and lp:FindFirstChild("PlayerGui")
+	local found = playerGui and playerGui:FindFirstChild(name)
+	if found then return found end
 	local ok, hui = pcall(function() return gethui and gethui() end)
 	if ok and hui then return hui:FindFirstChild(name) end
 	return nil
 end
+
 local function StyleInstanceOldMH(inst)
 	if not inst or not inst.Parent then return end
 
@@ -303,8 +302,7 @@ local function StyleInstanceOldMH(inst)
 		end
 		if not inst:GetAttribute("MX6_OGFix") then
 			inst:SetAttribute("MX6_OGFix", true)
-			table.insert(OldMHStyledInputs, inst)
-			local focusedConn = Track(inst.Focused:Connect(function()
+			TrackForInstance(inst, inst.Focused:Connect(function()
 				if not OldMHStyleActive then return end
 				pcall(function()
 					inst.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -312,7 +310,6 @@ local function StyleInstanceOldMH(inst)
 					inst.BackgroundColor3 = Color3.fromRGB(55, 55, 62)
 				end)
 			end))
-			table.insert(OldMHInputConns, focusedConn)
 		end
 		return
 	end
@@ -365,14 +362,6 @@ local function StopOldMHRestyleWatch()
 		DisconnectTracked(c)
 	end
 	table.clear(OldMHDescConns)
-	for _, c in ipairs(OldMHInputConns) do
-		DisconnectTracked(c)
-	end
-	table.clear(OldMHInputConns)
-	for _, input in ipairs(OldMHStyledInputs) do
-		pcall(function() input:SetAttribute("MX6_OGFix", nil) end)
-	end
-	table.clear(OldMHStyledInputs)
 end
 
 local function StartOldMHRestyleWatch()
@@ -496,10 +485,6 @@ local Set = {
 	BlueprintsCost = 0,
 	SelectedPlayer = game.Players.LocalPlayer.Name,
 	SelectedIsland = "Default",
-	SelectedMusicTarget = "ClientBaseRadio",
-	SelectedMusicPreset = "Halloween Day",
-	SelectedRadioTrack = "Mesmerize",
-	CustomMusicId = "",
 	AntiLeaveBase = false,
 	OreSize = 0,
 	AutoResizeUpgraders = false,
@@ -518,9 +503,11 @@ local Set = {
 
 	PrimaryFurnaceName = "Auto",
 	PrimaryMineName = "None",
-	SelectedOreMines = {},
 	SingularOre = false,
 	AutoFirePrompts = false,
+	EventGiftFarm = false,
+	EventGiftWait = 15,
+	EventGiftBusy = false,
 	StopSlipstream = "None",
 
 	GhostLoad = false,
@@ -536,7 +523,6 @@ local GUi = Instance.new("BillboardGui")
 local Box = Instance.new("TextLabel")
 local UICorner = Instance.new("UICorner")
 GUi.Name = "GUi"
-GUi:SetAttribute("MX6HubOwned", true)
 Hub.GUi = GUi
 GUi.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 GUi.Active = true
@@ -640,12 +626,7 @@ local Data = {
 	Blueprints = {},
 	OreTrackers = {},
 	BoxTrackers = {},
-	BoxConnections = {},
 	OreConnections = {},
-	ActiveOreBoosts = {},
-	ActiveOreBoostCount = 0,
-	OreMineCache = setmetatable({}, {__mode = "k"}),
-	SelectedOreMineSet = {},
 	Places = {
 		["Restore Data 2"] = 1778064565,
 		["The Void"] = 4464946645,
@@ -655,11 +636,14 @@ local Data = {
 		["The Temple"] = 5621679766,
 		["Shiny Void"] = 5621680266,
 		["Data Restore V3"] = 16433781330,
-	},
-	ItemInfo = require(game.ReplicatedStorage.Modules.Data.Database).Items
+	}
 }
 
-local ELayout = LoadExternal("https://raw.githubusercontent.com/MX6-RBX/MinersHavenScripts/refs/heads/main/BasicFirstLife.lua")
+local ELayout
+local ELayoutOk, ELayoutResult = pcall(function()
+	return LoadExternal("https://raw.githubusercontent.com/MX6-RBX/MinersHavenScripts/refs/heads/main/BasicFirstLife.lua")
+end)
+if ELayoutOk then ELayout = ELayoutResult end
 
 for i,v in game.ReplicatedStorage.Items:GetChildren() do
 	if not v:FindFirstChild("Tier") then continue end 
@@ -671,20 +655,25 @@ for i,v in game.ReplicatedStorage.Items:GetChildren() do
 end
 
 function ConvertBaseToString(PT)
-	local FullLayout = {}
-	for _, v in ipairs(PT:GetChildren()) do
-		local itemIdValue = v:FindFirstChild("ItemId")
-		local itemId = v:GetAttribute("ItemId") or (itemIdValue and itemIdValue.Value)
-		local hitbox = v:FindFirstChild("Hitbox")
+	local FullLayout = {Version = 7, Items = {}}
+	if not PT or not PT:FindFirstChild("Base") then return nil end
+	for _, item in ipairs(PT:GetChildren()) do
+		local itemId = item:GetAttribute("ItemId")
+		if not itemId then
+			local idValue = item:FindFirstChild("ItemId")
+			if idValue then itemId = idValue.Value end
+		end
+		local hitbox = item:FindFirstChild("Hitbox")
 		if itemId and hitbox and hitbox:IsA("BasePart") then
-			table.insert(FullLayout, {v.Name, tostring(hitbox.CFrame - PT.Base.Position)})
+			local relativeCFrame = hitbox.CFrame - PT.Base.Position
+			table.insert(FullLayout.Items, {tostring(itemId), {relativeCFrame:GetComponents()}})
 		end
 	end
-	local String = game.HttpService:JSONEncode(FullLayout)
-	Set.externalLayoutString = tostring(String)
-	if type(setclipboard) == "function" then pcall(setclipboard, String) end
+	local encoded = game:GetService("HttpService"):JSONEncode(FullLayout)
+	Set.externalLayoutString = encoded
+	if type(setclipboard) == "function" then pcall(setclipboard, encoded) end
+	return encoded
 end
-
 local function GetPlayerTycoon()
 	return Player.PlayerTycoon and Player.PlayerTycoon.Value
 end
@@ -708,7 +697,7 @@ end
 
 local function ParseLayoutString(String)
 	if typeof(String) ~= "string" or String == "" then return nil end
-	local ok, layout = pcall(function() return game.HttpService:JSONDecode(String) end)
+	local ok, layout = pcall(function() return game:GetService("HttpService"):JSONDecode(String) end)
 	if not ok or type(layout) ~= "table" then return nil end
 	return layout
 end
@@ -768,23 +757,20 @@ local function IsLayoutFullyLoaded(tolerance)
 	return have >= math.max(1, math.floor(expected * tolerance))
 end
 
-local function GetLayoutItemId(item)
-	if not item then return nil end
-	local itemId = tonumber(item:GetAttribute("ItemId"))
-	if itemId then return itemId end
-	local value = item:FindFirstChild("ItemId")
-	return value and tonumber(value.Value) or nil
-end
-
 local function ResolveLayoutItem(identifier)
 	local items = game:GetService("ReplicatedStorage"):FindFirstChild("Items")
 	if not items or identifier == nil then return nil end
-	local direct = items:FindFirstChild(tostring(identifier))
-	if direct then return direct end
+	local item = items:FindFirstChild(tostring(identifier))
+	if item then return item end
 	local wantedId = tonumber(identifier)
 	if not wantedId then return nil end
-	for _, item in ipairs(items:GetChildren()) do
-		if GetLayoutItemId(item) == wantedId then return item end
+	for _, candidate in ipairs(items:GetChildren()) do
+		local itemId = tonumber(candidate:GetAttribute("ItemId"))
+		if not itemId then
+			local idValue = candidate:FindFirstChild("ItemId")
+			if idValue then itemId = tonumber(idValue.Value) end
+		end
+		if itemId == wantedId then return candidate end
 	end
 	return nil
 end
@@ -793,109 +779,137 @@ local function DecodeLayoutCFrame(raw)
 	if typeof(raw) == "CFrame" then return raw end
 	local values = {}
 	if type(raw) == "table" then
-		for index = 1, math.min(#raw, 12) do
-			local value = tonumber(raw[index])
-			if not value then return nil end
-			table.insert(values, value)
+		for index = 1, math.min(12, #raw) do
+			local number = tonumber(raw[index])
+			if not number then return nil end
+			table.insert(values, number)
 		end
 	elseif type(raw) == "string" then
 		for token in string.gmatch(raw, "[^,]+") do
-			local clean = token:match("^%s*(.-)%s*$"):gsub("^%(", ""):gsub("%)$", "")
-			local value = tonumber(clean)
-			if not value then return nil end
-			table.insert(values, value)
+			local cleanToken = token:match("^%s*(.-)%s*$")
+			cleanToken = cleanToken:gsub("^%(", ""):gsub("%)$", "")
+			local number = tonumber(cleanToken)
+			if not number then return nil end
+			table.insert(values, number)
 			if #values == 12 then break end
 		end
 	else
 		return nil
 	end
+	if #values < 3 then return nil end
 	if #values >= 12 then
 		return CFrame.new(values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], values[9], values[10], values[11], values[12])
 	end
-	if #values == 3 then return CFrame.new(values[1], values[2], values[3]) end
-	return nil
+	return CFrame.new(values[1], values[2], values[3])
 end
-
 local function PlaceLayoutEntry(identifier, rawPosition)
 	local item = ResolveLayoutItem(identifier)
 	if not item then return false, "item not found: " .. tostring(identifier) end
-	local itemId = GetLayoutItemId(item)
-	local position = DecodeLayoutCFrame(rawPosition)
-	local tycoon = GetPlayerTycoon()
-	local base = tycoon and tycoon:FindFirstChild("Base")
-	if not itemId or not position or not base then return false, "invalid item, position, or base" end
-
-	local itemType = item:FindFirstChild("ItemType")
-	local itemInfo = Data.ItemInfo and Data.ItemInfo[itemId]
-	local cost = itemInfo and itemInfo.Obtainability and itemInfo.Obtainability.Price
-	if type(cost) ~= "number" then cost = nil end
-	if itemType and cost and itemType.Value >= 1 and itemType.Value < 5 then
-		local money = Player.PlayerGui.GUI:FindFirstChild("Money")
-		if money and money.Value < cost then return false, "not enough money: " .. item.Name end
-		local bought = pcall(function() buyItem:Invoke(itemId, 1) end)
-		if not bought then return false, "buy failed: " .. item.Name end
+	local itemPos = DecodeLayoutCFrame(rawPosition)
+	if not itemPos then return false, "invalid position for " .. tostring(identifier) end
+	local tycoon = Player.PlayerTycoon and Player.PlayerTycoon.Value
+	if not tycoon then return false, "player tycoon is not loaded" end
+	local base = tycoon:FindFirstChild("Base")
+	if not base then return false, "base part is missing" end
+	local itemId = tonumber(item:GetAttribute("ItemId"))
+	if not itemId then
+		local idValue = item:FindFirstChild("ItemId")
+		if idValue then itemId = tonumber(idValue.Value) end
 	end
-
+	if not itemId then return false, "item id missing: " .. item.Name end
+	local itemType = item:FindFirstChild("ItemType")
+	local cost = item:FindFirstChild("Cost")
+	local itemTypeValue = itemType and tonumber(itemType.Value)
+	local costValue = cost and tonumber(cost.Value)
+	if itemTypeValue and costValue and itemTypeValue >= 1 and itemTypeValue < 5 then
+		local money = Player:FindFirstChild("PlayerGui")
+		money = money and money:FindFirstChild("GUI")
+		money = money and money:FindFirstChild("Money")
+		local moneyValue = money and tonumber(money.Value)
+		if moneyValue and moneyValue < costValue then return false, "not enough money for " .. item.Name end
+		local buyOk, buyResult = pcall(function() return buyItem:Invoke(itemId, 1) end)
+		if not buyOk then return false, "buy failed for " .. item.Name .. ": " .. tostring(buyResult) end
+		if buyResult == false then return false, "buy rejected for " .. item.Name end
+	end
+	local placePos = itemPos + base.Position
 	local ok, placed, code = pcall(function()
-		return PlaceItem:Invoke(itemId, position + base.Position, {base})
+		return Net.PlaceItem:Invoke(itemId, placePos, {base})
 	end)
-	if not ok or placed == false then return false, tostring(code or placed) end
+	if not ok then return false, "place invoke failed for " .. item.Name .. ": " .. tostring(placed) end
+	if placed == false then return false, "place failed for " .. item.Name .. ": " .. tostring(code) end
 	return true
 end
-
-local function ImportLayout(entries, getEntry)
-	local queue = {}
-	if #entries > 0 then
-		for _, entry in ipairs(entries) do table.insert(queue, entry) end
-	else
-		for _, entry in pairs(entries) do table.insert(queue, entry) end
-	end
-	local expected = #queue
-	if expected == 0 then return 0 end
-
-	local nextIndex, placed, firstIssue = 1, 0, nil
-	local workers = math.min(6, expected)
-	local finished = 0
-	for _ = 1, workers do
-		task.spawn(function()
-			while HubAlive() do
-				local index = nextIndex
-				nextIndex += 1
-				if index > expected then break end
-				local identifier, position = getEntry(queue[index])
-				local ok, issue = PlaceLayoutEntry(identifier, position)
-				if ok then placed += 1 elseif not firstIssue then firstIssue = issue end
-				task.wait()
-			end
-			finished += 1
-		end)
-	end
-	while finished < workers and HubAlive() do task.wait() end
-	local settled = placed > 0 and WaitForLayoutSettle(12, math.max(1, math.floor(placed * 0.5))) or 0
-	if firstIssue then Rayfield:Notify({Title = "Layout import", Content = "Placed " .. placed .. "/" .. expected .. ". " .. firstIssue, Duration = 8}) end
-	return math.max(placed, settled)
+local function ReportLayoutResult(label, expected, placed, firstIssue)
+	local message = string.format("Placed %d of %d entries.", placed, expected)
+	if firstIssue then message = message .. " First issue: " .. string.sub(tostring(firstIssue), 1, 110) end
+	Rayfield:Notify({Title = label, Content = message, Duration = 10})
+	if Set.TestingMode then warn(label .. ": " .. message) end
 end
 
 local function LoadExternlLayout(Layout)
 	if type(Layout) ~= "table" then return 0 end
-	return ImportLayout(Layout, function(entry)
-		return entry.Name or entry.ItemId or entry[1], entry.Pos or entry.CFrame or entry[2]
-	end)
+	local expected, placed, firstIssue = TableEntryCount(Layout), 0, nil
+	for _, entry in ipairs(Layout) do
+		if type(entry) == "table" then
+			local identifier = entry.Name or entry.ItemId or entry[1]
+			local position = entry.Pos or entry.CFrame or entry[2]
+			local ok, issue = PlaceLayoutEntry(identifier, position)
+			if ok then placed += 1 elseif not firstIssue then firstIssue = issue end
+			task.wait(0.05)
+		end
+	end
+	local settled = 0
+	if placed > 0 then settled = WaitForLayoutSettle(20, math.max(1, math.floor(placed * 0.5))) end
+	ReportLayoutResult("Layout import", expected, math.max(placed, settled), firstIssue)
+	return math.max(placed, settled)
 end
 
 local function LoadStringLayout(String)
-	if typeof(String) ~= "string" then return 0 end
-	local layout = ParseLayoutString(String)
-	if not layout then
-		Rayfield:Notify({Title = "Layout string loading error", Content = "The layout string could not be parsed.", Duration = 8})
+	if type(String) ~= "string" then return 0 end
+	local Layout = ParseLayoutString(String)
+	if not Layout then
+		Rayfield:Notify({Title = "Layout string loading error", Content = "The layout string could not be parsed.", Duration = 10})
 		return 0
 	end
-	local entries = type(layout.Items) == "table" and layout.Items or layout
-	return ImportLayout(entries, function(entry)
-		return entry[1] or entry.Name or entry.ItemId, entry[2] or entry.Pos or entry.CFrame
-	end)
+	local entries, coordinateMode = Layout, "legacy"
+	if tonumber(Layout.Version) and tonumber(Layout.Version) >= 2 and type(Layout.Items) == "table" then
+		entries = Layout.Items
+		coordinateMode = tonumber(Layout.Version) >= 3 and "legacy" or "local"
+	end
+	local expected, placed, firstIssue = TableEntryCount(entries), 0, nil
+	for _, entry in ipairs(entries) do
+		if type(entry) == "table" then
+			local identifier = entry[1] or entry.Name or entry.ItemId
+			local position = entry[2] or entry.Pos or entry.CFrame
+			local ok, issue = PlaceLayoutEntry(identifier, position)
+			if ok then placed += 1 elseif not firstIssue then firstIssue = issue end
+			task.wait(0.05)
+		end
+	end
+	local settled = 0
+	if placed > 0 then settled = WaitForLayoutSettle(20, math.max(1, math.floor(placed * 0.5))) end
+	local finalCount = math.max(placed, settled)
+	ReportLayoutResult("Layout import", expected, finalCount, firstIssue)
+	if Set.TestingMode then print("LoadStringLayout settled:", settled, "/", expected, "placed:", placed) end
+	return finalCount
 end
-
+local ManualLayoutImportBusy = false
+local function RunManualLayoutImport(loader)
+	if ManualLayoutImportBusy or Set.LayoutLoading then return end
+	ManualLayoutImportBusy = true
+	Set.LayoutLoading = true
+	local ok, err = pcall(function()
+		ClearBase:Invoke()
+		task.wait(0.25)
+		loader()
+	end)
+	ManualLayoutImportBusy = false
+	Set.LayoutLoading = false
+	if not ok then
+		warn("Layout import failed:", err)
+		Rayfield:Notify({Title = "Layout import failed", Content = tostring(err), Duration = 8})
+	end
+end
 local function LoadOneLayout(layoutName)
 	if not layoutName or layoutName == "None" then return CountPlacedItems() end
 	if layoutName == "Layout String" then
@@ -911,50 +925,8 @@ local function LoadOneLayout(layoutName)
 	return settled
 end
 
-local MAX_TRACKED_ORES = 50
-local MAX_TRACKED_BOXES = 25
-
-local function TrackerCount(trackers)
-	local count = 0
-	for _ in pairs(trackers) do count += 1 end
-	return count
-end
-
-local function ClearBoxTracker(box)
-	local connections = Data.BoxConnections[box]
-	if connections then
-		for _, connection in pairs(connections) do
-			DisconnectTracked(connection)
-		end
-		Data.BoxConnections[box] = nil
-	end
-	local ui = Data.BoxTrackers[box]
-	pcall(function() if ui then ui:Destroy() end end)
-	Data.BoxTrackers[box] = nil
-end
-
-local function ClearBoxTrackers()
-	local tracked = {}
-	for box in pairs(Data.BoxTrackers) do table.insert(tracked, box) end
-	for _, box in ipairs(tracked) do ClearBoxTracker(box) end
-end
-
-local function ClearOreTrackers()
-	for ore, connections in pairs(Data.OreConnections) do
-		for _, connection in pairs(connections) do
-			DisconnectTracked(connection)
-		end
-		Data.OreConnections[ore] = nil
-	end
-	for ore, ui in pairs(Data.OreTrackers) do
-		pcall(function() if ui then ui:Destroy() end end)
-		Data.OreTrackers[ore] = nil
-	end
-end
-
 local function AddBoxTrack(Box)
-	if not Set.TrackBoxes or not Box or Data.BoxTrackers[Box] then return end
-	if TrackerCount(Data.BoxTrackers) >= MAX_TRACKED_BOXES then return end
+	if not Box or Data.BoxTrackers[Box] then return end
 	local Ui = GUi:Clone()
 	Ui.Box.Text = Box.Name
 	Ui.AlwaysOnTop = true
@@ -970,23 +942,20 @@ local function AddBoxTrack(Box)
 	end
 	Ui.Enabled = Set.TrackBoxes
 	Data.BoxTrackers[Box] = Ui
-	local connections = {}
-	Data.BoxConnections[Box] = connections
-	connections.ancestryConn = Track(Box.AncestryChanged:Connect(function(_, parent)
+	local ancestryConn
+	ancestryConn = Track(Box.AncestryChanged:Connect(function(_, parent)
 		if not HubAlive() then return end
-		if not parent or not Box:IsDescendantOf(Boxes) then
-			ClearBoxTracker(Box)
+		if not parent then
+			if Ui then Ui:Destroy() end
+			Data.BoxTrackers[Box] = nil
+			DisconnectTracked(ancestryConn)
 		end
-	end))
-	connections.destroyConn = Track(Box.Destroying:Connect(function()
-		ClearBoxTracker(Box)
 	end))
 end
 
 local function AddTracker(ore)
 	if not HubAlive() then return end
-	if not Set.OreTracking or not ore or Data.OreConnections[ore] then return end
-	if TrackerCount(Data.OreTrackers) >= MAX_TRACKED_ORES then return end
+	if not ore or Data.OreConnections[ore] then return end
 	local cash = ore:WaitForChild("Cash", 5) 
 	if not cash or not ore.Parent then return end
 	local Ui = GUi:Clone()
@@ -1017,48 +986,29 @@ local function AddTracker(ore)
 	end))
 end
 
+local CandyConfirmBytes = {227, 72, 130, 5, 250, 5, 12, 7, 73, 110, 102, 101, 114, 110, 111}
 local lastCandyConfirm = 0
 
 local function ConfirmCandyCollection()
 	if not Set.AutoCandyConfirm or os.clock() - lastCandyConfirm < 0.4 then return end
-	local gui = Player:FindFirstChild("PlayerGui")
-	local gameGui = gui and gui:FindFirstChild("GUI")
-	local prompts = (gui and gui:FindFirstChild("Prompts"))
-		or (gameGui and gameGui:FindFirstChild("Prompts"))
-	local promptGui = prompts and prompts:FindFirstChild("InputPrompt")
-	local prompt = promptGui and promptGui:FindFirstChild("InputPrompt")
-		or (gameGui and gameGui:FindFirstChild("InputPrompt") and gameGui.InputPrompt:FindFirstChild("InputPrompt"))
-	local title = prompt and prompt:FindFirstChild("Title")
-	local yes = prompt and prompt:FindFirstChild("Yes")
-	if not (prompt and title and yes and prompt.Visible and yes.Visible) then return end
+	local replicatedStorage = game:GetService("ReplicatedStorage")
+	local modules = replicatedStorage:FindFirstChild("Modules")
+	local networking = modules and modules:FindFirstChild("Networking")
+	local jolt = networking and networking:FindFirstChild("Jolt")
+	local utils = jolt and jolt:FindFirstChild("Utils")
+	local remotes = utils and utils:FindFirstChild("Remotes")
+	local event = remotes and remotes:FindFirstChild("Jolt_Reliable")
+	if not event then return end
 
-	local promptText = string.lower(title.Text or "")
-	if not (string.find(promptText, "collect", 1, true) and string.find(promptText, "candy", 1, true)) then return end
-
-	local clicked = false
-	if getconnections then
-		for _, connection in ipairs(getconnections(yes.MouseButton1Click)) do
-			if connection.Function then
-				local ok = pcall(connection.Function)
-				clicked = clicked or ok
-			end
+	local ok = pcall(function()
+		local payload = buffer.create(#CandyConfirmBytes)
+		for index, value in ipairs(CandyConfirmBytes) do
+			buffer.writeu8(payload, index - 1, value)
 		end
-	end
-	if not clicked and firesignal then
-		clicked = pcall(firesignal, yes.MouseButton1Click)
-	end
-	if not clicked then
-		clicked = pcall(function() yes:Activate() end)
-	end
-	if clicked then lastCandyConfirm = os.clock() end
+		event:FireServer(payload, nil)
+	end)
+	if ok then lastCandyConfirm = os.clock() end
 end
-
-task.spawn(function()
-	while HubAlive() do
-		ConfirmCandyCollection()
-		task.wait(0.1)
-	end
-end)
 
 local function CollectBoxes()
 	if not HubAlive() then return end
@@ -1097,6 +1047,7 @@ local function CollectBoxes()
 				hrp.CFrame = v.CFrame
 			end
 			task.wait(Set.BoxFarmSpeed/100)
+			ConfirmCandyCollection()
 		end
 		TeleportForBaseSafety()
 	end)
@@ -1106,23 +1057,13 @@ end
 
 local function ToggleBoxTrack(Val)
 	Set.TrackBoxes = Val
-	if not Val then
-		ClearBoxTrackers()
-		return
-	end
-	for _, box in ipairs(Boxes:GetChildren()) do
-		AddBoxTrack(box)
-	end
+	for i,v in Data.BoxTrackers do v.Enabled = Set.TrackBoxes end
 end
 
 local function ToggleOreTrack(Val)
 	Set.OreTracking = Val
-	if not Val then
-		ClearOreTrackers()
-		return
-	end
-	for _, ore in ipairs(Ores:GetChildren()) do
-		AddTracker(ore)
+	for i,v in Data.OreTrackers do
+		if v and v.Parent then v.Enabled = Set.OreTracking end
 	end
 end
 
@@ -1235,20 +1176,13 @@ function BuyBlueprints()
 end
 
 local function ShopSpam()
-	task.spawn(function()
-		for _, item in ipairs(game.ReplicatedStorage.Items:GetChildren()) do
-			if not HubAlive() then break end
-			local itemType = item:FindFirstChild("ItemType")
-			local itemId = item:GetAttribute("ItemId")
-			if itemType and itemType.Value < 5 and itemId then
-				for _ = 1, 10 do
-					if not HubAlive() then break end
-					pcall(function() buyItem:Invoke(itemId, 99) end)
-					task.wait(0.03)
-				end
-			end
+	for i,v in game.ReplicatedStorage.Items:GetChildren() do
+		if v.ItemType.Value <5 then
+			task.spawn(function()
+				for i=1,10 do buyItem:Invoke(v:GetAttribute("ItemId"),99) end
+			end)			
 		end
-	end)
+	end
 end
 
 local function HasNamedScript(root, scriptName)
@@ -1639,46 +1573,45 @@ BoostPage:CreateButton({
 })
 
 BoostPage:CreateParagraph({
-	Title = "<b>Selected Mine Boosting</b>",
-	Content = "<i>Leave this empty to boost every mine. Select one or more mines to boost only those ores; all other mines stay on their normal conveyors. Selected ores get the priority worker pool.</i>"
+	Title = "<b>Singular Ore</b>",
+	Content = "<i>Singular Ore targets ONE mine's ore only. Only that mine is ore-boosted (path + sell). Other mines' ores are left alone (normal conveyor behavior — so setups like Vulcan's Wrath still work). Pick a mine on your base or type the name 1:1 (e.g. Havium Mine). Saved.</i>"
 })
 
-local function UpdateSelectedOreMines(options)
-	table.clear(Data.SelectedOreMineSet)
-	Set.SelectedOreMines = {}
-	for _, name in ipairs(options or {}) do
-		if name and name ~= "" and name ~= "None" then
-			Data.SelectedOreMineSet[name] = true
-			table.insert(Set.SelectedOreMines, name)
-		end
-	end
-end
+local SingularOreToggle = BoostPage:CreateToggle({
+	Name = "Singular Ore",
+	CurrentValue = false,
+	Flag = "SingularOre",
+	Callback = function(Value)
+		Set.SingularOre = Value
+		if Set.TestingMode then print("Singular Ore:", Value) end
+	end,
+})
 
-local SelectedMineDropdown = BoostPage:CreateDropdown({
-	Name = "Mines to Boost (leave empty for all)",
+local PrimaryMineDropdown = BoostPage:CreateDropdown({
+	Name = "Primary Mine (Singular Ore)",
 	Options = GetMinesOnBase(),
-	CurrentOption = Set.SelectedOreMines,
-	MultipleOptions = true,
-	Flag = "SelectedOreMines",
+	CurrentOption = {Set.PrimaryMineName or "None"},
+	MultipleOptions = false,
+	Flag = "PrimaryMineName",
 	Callback = function(Options)
-		UpdateSelectedOreMines(Options)
+		local name = Options[1] or "None"
+		Set.PrimaryMineName = name
+		if Set.TestingMode then print("Primary Mine:", name) end
 	end,
 })
 
 BoostPage:CreateInput({
-	Name = "Mines to Boost (exact names, comma-separated)",
-	CurrentValue = "",
-	PlaceholderText = "e.g. Havium Mine, Pumpkinite Mine",
+	Name = "Primary Mine Name (exact, 1:1)",
+	CurrentValue = (Set.PrimaryMineName and Set.PrimaryMineName ~= "None") and Set.PrimaryMineName or "",
+	PlaceholderText = 'e.g. Havium Mine  (or None)',
 	RemoveTextAfterFocusLost = false,
-	Flag = "SelectedOreMinesInput",
+	Flag = "PrimaryMineNameInput",
 	Callback = function(Text)
-		local names = {}
-		for name in string.gmatch(Text or "", "[^,]+") do
-			name = name:match("^%s*(.-)%s*$")
-			if name ~= "" then table.insert(names, name) end
-		end
-		UpdateSelectedOreMines(names)
-		pcall(function() SelectedMineDropdown:Set(names) end)
+		local name = (Text and Text:match("^%s*(.-)%s*$")) or ""
+		if name == "" then name = "None" end
+		Set.PrimaryMineName = name
+		pcall(function() PrimaryMineDropdown:Set({name}) end)
+		if Set.TestingMode then print("Primary Mine (typed):", name) end
 	end,
 })
 
@@ -1686,7 +1619,7 @@ BoostPage:CreateButton({
 	Name = "Refresh Mine List",
 	Callback = function()
 		local opts = GetMinesOnBase()
-		pcall(function() SelectedMineDropdown:Refresh(opts) end)
+		pcall(function() PrimaryMineDropdown:Refresh(opts) end)
 		if Set.TestingMode then print("Mines:", table.concat(opts, ", ")) end
 	end,
 })
@@ -1856,9 +1789,12 @@ BoostPage:CreateToggle({
 BoostPage:CreateButton({
 	Name = "Load Basic First Life Setup(15qd-390qd, Warning loud)",
 	Callback = function()
+		if type(ELayout) ~= "table" then
+			Rayfield:Notify({Title = "Layout unavailable", Content = "The basic layout could not be downloaded by this tool.", Duration = 8})
+			return
+		end
 		if Set.TestingMode then print("Loading Basic First Life Layout.") end
-		ClearBase:Invoke()
-		LoadExternlLayout(ELayout)
+		RunManualLayoutImport(function() LoadExternlLayout(ELayout) end)
 	end,
 })
 
@@ -1876,9 +1812,13 @@ local LayoutStringBox = BoostPage:CreateInput({
 BoostPage:CreateButton({
 	Name = "Load a layout from the inputed string",
 	Callback = function()
-		if Set.TestingMode then print("Loading Basic First Life Layout.") end
-		ClearBase:Invoke()
-		LoadStringLayout(Set.externalLayoutString)
+		local layoutString = Set.externalLayoutString
+		if not ParseLayoutString(layoutString) then
+			Rayfield:Notify({Title = "Layout string loading error", Content = "Paste a valid layout string before clearing the base.", Duration = 8})
+			return
+		end
+		if Set.TestingMode then print("Loading layout string.") end
+		RunManualLayoutImport(function() LoadStringLayout(layoutString) end)
 	end,
 })
 
@@ -2012,144 +1952,30 @@ task.spawn(function()
 end)
 
 local EventPage = MainUi:CreateTab("Event ")
-EventPage:CreateSection("No active event")
-
-local MusicPage = MainUi:CreateTab("Music", 6026568198)
-
-local MusicTargets = {"Day ambience", "Night ambience", "ClientBackgroundMusic", "ClientBaseRadio"}
-local MusicPresets = {
-	["Halloween Day"] = {
-		["ClientBackgroundMusic"] = 5707767063,
-		["Day ambience"] = 9733943062,
-	},
-	["Halloween Night"] = {
-		["ClientBackgroundMusic"] = 5707766686,
-		["Night ambience"] = 9733940528,
-	},
-	["Normal Night"] = {
-		["ClientBackgroundMusic"] = 6454368847,
-		["Night ambience"] = 9733940528,
-	},
-}
-local RadioTracks = {
-	Mesmerize = 404060129,
-	Roots = 474419296,
-	["Cloud 9"] = 385287232,
-	["Track 404064184"] = 404064184,
-	Magic = 385290279,
-	["Track 428553983"] = 428553983,
-	Dreams = 385285034,
-	["Tobu - Candyland"] = 335695249,
-}
-
-local function GetClientSound(name)
-	local sound = SoundService:FindFirstChild(name, true)
-	if sound and sound:IsA("Sound") then return sound end
-	return nil
-end
-
-local function ToSoundId(value)
-	local id = tostring(value or ""):match("(%d+)")
-	if not id then return nil end
-	return "rbxassetid://" .. id
-end
-
-local function ReplaceClientSound(name, value, shouldPlay)
-	local sound = GetClientSound(name)
-	local soundId = ToSoundId(value)
-	if not soundId then
-		Rayfield:Notify({Title = "Music", Content = "Enter a valid Roblox audio asset ID.", Duration = 5})
-		return false
-	end
-	if not sound then
-		Rayfield:Notify({Title = "Music", Content = "Could not find SoundService sound: " .. name, Duration = 6})
-		return false
-	end
-
-	sound.SoundId = soundId
-	if shouldPlay then
-		pcall(function()
-			sound.TimePosition = 0
-			sound:Play()
-		end)
-	end
-	return true
-end
-
-MusicPage:CreateSection("Seasonal music")
-MusicPage:CreateDropdown({
-	Name = "Music preset",
-	Options = {"Halloween Day", "Halloween Night", "Normal Night"},
-	CurrentOption = {Set.SelectedMusicPreset},
-	MultipleOptions = false,
-	Flag = "SelectedMusicPreset",
-	Callback = function(options)
-		Set.SelectedMusicPreset = options[1] or "Halloween Day"
+EventPage:CreateSection("Christmas Gift Route")
+EventPage:CreateParagraph({
+	Title = "Notes",
+	Content = "Pretty basic made tool to farm gifts. Would recommend turning on the base proximity for this. Will get gifts 99.9% of the time, Only tested at 5~ seconds! Already collected gifts that don't go through santa will not be retested, this was really rushed lol. (ONLY DO IN VIPS, DO NOT STACK OTHER STUFF BESIDE GIFT FARMING)"
+})
+EventPage:CreateToggle({
+	Name = "Auto Christmas Gift Route",
+	CurrentValue = Set.EventGiftFarm,
+	Flag = "EventGiftFarm",
+	Callback = function(Value)
+		Set.EventGiftFarm = Value
+		if Set.TestingMode then print("Auto Christmas Gift Route:", Value) end
 	end,
 })
-MusicPage:CreateButton({
-	Name = "Apply selected preset",
-	Callback = function()
-		local preset = MusicPresets[Set.SelectedMusicPreset]
-		if not preset then return end
-		local applied = 0
-		for target, soundId in pairs(preset) do
-			if ReplaceClientSound(target, soundId, true) then applied += 1 end
-		end
-		Rayfield:Notify({Title = "Music", Content = "Updated " .. applied .. " sound(s).", Duration = 4})
-	end,
-})
-
-MusicPage:CreateSection("Base radio")
-local radioOptions = {}
-for name in pairs(RadioTracks) do table.insert(radioOptions, name) end
-table.sort(radioOptions)
-MusicPage:CreateDropdown({
-	Name = "Radio song",
-	Options = radioOptions,
-	CurrentOption = {Set.SelectedRadioTrack},
-	MultipleOptions = false,
-	Flag = "SelectedRadioTrack",
-	Callback = function(options)
-		Set.SelectedRadioTrack = options[1] or "Mesmerize"
-	end,
-})
-MusicPage:CreateButton({
-	Name = "Set and play base radio",
-	Callback = function()
-		if ReplaceClientSound("ClientBaseRadio", RadioTracks[Set.SelectedRadioTrack], true) then
-			Rayfield:Notify({Title = "Base radio", Content = Set.SelectedRadioTrack .. " is playing locally.", Duration = 4})
-		end
-	end,
-})
-
-MusicPage:CreateSection("Manual SoundService replacement")
-MusicPage:CreateDropdown({
-	Name = "Sound to replace",
-	Options = MusicTargets,
-	CurrentOption = {Set.SelectedMusicTarget},
-	MultipleOptions = false,
-	Flag = "SelectedMusicTarget",
-	Callback = function(options)
-		Set.SelectedMusicTarget = options[1] or "ClientBaseRadio"
-	end,
-})
-MusicPage:CreateInput({
-	Name = "Replacement audio ID",
-	CurrentValue = Set.CustomMusicId,
-	PlaceholderText = "e.g. 404060129 or rbxassetid://404060129",
-	RemoveTextAfterFocusLost = false,
-	Flag = "CustomMusicId",
-	Callback = function(text)
-		Set.CustomMusicId = text or ""
-	end,
-})
-MusicPage:CreateButton({
-	Name = "Replace and play selected sound",
-	Callback = function()
-		if ReplaceClientSound(Set.SelectedMusicTarget, Set.CustomMusicId, true) then
-			Rayfield:Notify({Title = "Music", Content = Set.SelectedMusicTarget .. " updated locally.", Duration = 4})
-		end
+EventPage:CreateSlider({
+ Name = "Wait time",
+	Range = {0, 60},
+	Increment = 1,
+	Suffix = "seconds",
+	CurrentValue = Set.EventGiftWait,
+	Flag = "EventGiftWait",
+	Callback = function(Value)
+		Set.EventGiftWait = math.max(0, tonumber(Value) or 15)
+		if Set.TestingMode then print("Christmas Gift Route wait:", Set.EventGiftWait) end
 	end,
 })
 
@@ -2659,55 +2485,43 @@ end
 
 local function IdentifyOreMine(ore)
 	if not ore then return nil end
-	local cached = Data.OreMineCache[ore]
-	if cached ~= nil then return cached or nil end
-	local result
 	for _, childName in ipairs({"Source", "Mine", "Origin", "DroppedFrom", "From"}) do
 		local c = ore:FindFirstChild(childName)
 		if c then
-			if c:IsA("ObjectValue") and c.Value then result = c.Value.Name break end
-			if c:IsA("StringValue") and c.Value ~= "" then result = c.Value break end
+			if c:IsA("ObjectValue") and c.Value then return c.Value.Name end
+			if (c:IsA("StringValue") or c:IsA("StringValue")) and c.Value ~= "" then return c.Value end
 		end
 	end
-	if not result then
-		local attrMine = ore:GetAttribute("Mine") or ore:GetAttribute("Source") or ore:GetAttribute("Origin")
-		if attrMine and tostring(attrMine) ~= "" then result = tostring(attrMine) end
-	end
-	if not result then
-		local bestName, bestDist = nil, 30
-		local pos = ore:IsA("BasePart") and ore.Position or (ore:IsA("Model") and ore:GetPivot().Position)
-		if pos then
-			for _, v in Tycoon:GetChildren() do
-				if IsMineItem(v) then
-					local drop = v.Model:FindFirstChild("Drop", true)
-					if drop and drop:IsA("BasePart") then
-						local d = (drop.Position - pos).Magnitude
-						if d < bestDist then
-							bestDist = d
-							bestName = v.Name
-						end
-					end
-				end
+	local attrMine = ore:GetAttribute("Mine") or ore:GetAttribute("Source") or ore:GetAttribute("Origin")
+	if attrMine and tostring(attrMine) ~= "" then return tostring(attrMine) end
+
+	local bestName, bestDist = nil, 30
+	local pos = ore:IsA("BasePart") and ore.Position or (ore:IsA("Model") and ore:GetPivot().Position)
+	if not pos then return nil end
+	for _, v in Tycoon:GetChildren() do
+		if IsMineItem(v) then
+			local drop = v.Model.Drop
+			local d = (drop.Position - pos).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestName = v.Name
 			end
 		end
-		result = bestName
 	end
-	Data.OreMineCache[ore] = result or false
-	return result
+	return bestName
 end
 
 local function ShouldOreBoostThisOre(ore)
-	if next(Data.SelectedOreMineSet) then
-		local source = IdentifyOreMine(ore)
-		return Data.SelectedOreMineSet[source] == true, true
+	if not Set.SingularOre then return true end
+	local mineName = Set.PrimaryMineName
+	if not mineName or mineName == "" or mineName == "None" then
+		return true
 	end
-
-	local legacyMine = Set.PrimaryMineName
-	if Set.SingularOre and legacyMine and legacyMine ~= "" and legacyMine ~= "None" then
-		return IdentifyOreMine(ore) == legacyMine, true
+	local source = IdentifyOreMine(ore)
+	if Set.TestingMode then
+		print("Singular Ore: source=", source, " want=", mineName, " boost=", source == mineName)
 	end
-
-	return true, false
+	return source == mineName
 end
 
 local function CollectMoneyLoopInstances(base)
@@ -2850,7 +2664,7 @@ local function RunNormalMoneyLoop(Ore, entries, protectPart)
 		or Ore.Cash.Value <= 0
 end
 
-local function RunOreBoost(Ore)
+function StartOreBoost(Ore)
 	if not HubAlive() then return end
 	if Set.TestingMode then print("Ore Boost Setting up") end
 	repeat task.wait() until not HubAlive() or Ore:FindFirstChild("Cash")
@@ -2887,22 +2701,6 @@ local function RunOreBoost(Ore)
 		Ore.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
 		Sell(Ore)
 	end
-end
-
-local MAX_DEFAULT_ORE_BOOSTS = 2
-local MAX_SELECTED_MINE_BOOSTS = 8
-
-function StartOreBoost(Ore, selectedMine)
-	if not HubAlive() or not Ore or not Ore.Parent then return end
-	local maxWorkers = selectedMine and MAX_SELECTED_MINE_BOOSTS or MAX_DEFAULT_ORE_BOOSTS
-	if Data.ActiveOreBoosts[Ore] or Data.ActiveOreBoostCount >= maxWorkers then return end
-
-	Data.ActiveOreBoosts[Ore] = true
-	Data.ActiveOreBoostCount += 1
-	local ok, err = pcall(RunOreBoost, Ore)
-	Data.ActiveOreBoosts[Ore] = nil
-	Data.ActiveOreBoostCount = math.max(0, Data.ActiveOreBoostCount - 1)
-	if not ok and Set.TestingMode then warn("Ore boost error:", err) end
 end
 
 local function ResolveFireProximityPrompt()
@@ -2961,7 +2759,7 @@ local function FireOneProximityPrompt(prompt, fireFn)
 
 	if fireFn then
 		pcall(fireFn, prompt)
-		return
+		pcall(fireFn, prompt, 1)
 	end
 
 	pcall(function()
@@ -2978,22 +2776,14 @@ local function FireOneProximityPrompt(prompt, fireFn)
 	end)
 end
 
-local cachedBasePrompts = {}
-local nextPromptScanAt = 0
-
 local function FireBaseProximityPrompts()
 	if not Set.AutoFirePrompts or not HubAlive() then return end
 	if Set.Rebirthing or Set.LayoutLoading then return end
 
-	local now = os.clock()
-	if now >= nextPromptScanAt then
-		cachedBasePrompts = CollectBaseProximityPrompts()
-		nextPromptScanAt = now + 1
-	end
-
 	local fireFn = ResolveFireProximityPrompt()
+	local prompts = CollectBaseProximityPrompts()
 
-	for _, prompt in ipairs(cachedBasePrompts) do
+	for _, prompt in ipairs(prompts) do
 		if not HubAlive() then break end
 		if prompt and prompt.Parent then
 			pcall(FireOneProximityPrompt, prompt, fireFn)
@@ -3001,7 +2791,240 @@ local function FireBaseProximityPrompts()
 	end
 end
 
+local EVENT_GIFT_STAGING = Vector3.new(-73, 159, 541)
+local EVENT_GIFT_DESTINATION = Vector3.new(-63, 159, 561)
+local EVENT_DESTINATION_PROMPT_RADIUS = 80
+local EventGiftProcessed = setmetatable({}, {__mode = "k"})
+
+local function GetEventWorldPosition(instance)
+	if not instance then return nil end
+	if instance:IsA("BasePart") then return instance.Position end
+	if instance:IsA("Attachment") then return instance.WorldPosition end
+	if instance:IsA("Model") then
+		local ok, pivot = pcall(function() return instance:GetPivot() end)
+		if ok and pivot then return pivot.Position end
+	end
+	local part = instance:FindFirstChildWhichIsA("BasePart", true)
+	return part and part.Position or nil
+end
+
+local function GetEventPromptPosition(prompt)
+	if not prompt or not prompt.Parent then return nil end
+	local parent = prompt.Parent
+	if parent:IsA("Attachment") then return parent.WorldPosition end
+	if parent:IsA("BasePart") then return parent.Position end
+	local part = parent:FindFirstChildWhichIsA("BasePart", true)
+	return part and part.Position or nil
+end
+
+local function IsInsideFactoryPlate(position)
+	local tycoon = GetPlayerTycoon() or Tycoon
+	local plate = tycoon and tycoon:FindFirstChild("Base")
+	if not plate or not plate:IsA("BasePart") then return false end
+
+	local localPosition = plate.CFrame:PointToObjectSpace(position)
+	local halfSize = plate.Size * 0.5
+	return math.abs(localPosition.X) <= halfSize.X
+		and math.abs(localPosition.Z) <= halfSize.Z
+end
+
+local function FindPromptUnder(root, nearPosition)
+	if not root then return nil end
+	local nearestPrompt, nearestDistance
+	for _, descendant in ipairs(root:GetDescendants()) do
+		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+			local promptPosition = GetEventPromptPosition(descendant)
+			if promptPosition then
+				local distance = (promptPosition - nearPosition).Magnitude
+				if not nearestDistance or distance < nearestDistance then
+					nearestPrompt = descendant
+					nearestDistance = distance
+				end
+			end
+		end
+	end
+	return nearestPrompt
+end
+
+local function FindNearestCreatedPresent(origin)
+	local nearestPresent, nearestPrompt, nearestDistance
+	for _, candidate in ipairs(game:GetService("Workspace"):GetChildren()) do
+		if candidate.Name == "CreatedPresent" and candidate.Parent and not EventGiftProcessed[candidate] then
+			local position = GetEventWorldPosition(candidate)
+			if position and IsInsideFactoryPlate(position) then
+				local prompt = FindPromptUnder(candidate, position)
+				if prompt then
+					local distance = (position - origin).Magnitude
+					if not nearestDistance or distance < nearestDistance then
+						nearestPresent = candidate
+						nearestPrompt = prompt
+						nearestDistance = distance
+					end
+				end
+			end
+		end
+	end
+	return nearestPresent, nearestPrompt
+end
+
+local function FindNearestEventPrompt(position, maxDistance)
+	local workspaceService = game:GetService("Workspace")
+	local nearestPrompt, nearestDistance
+	local maxDistanceSquared = maxDistance * maxDistance
+	local searchRoot = workspaceService
+	local map = workspaceService:FindFirstChild("Map")
+	local santaModel = map and map:FindFirstChild("SantaModel", true)
+	if santaModel then searchRoot = santaModel end
+	for _, descendant in ipairs(searchRoot:GetDescendants()) do
+		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+			local promptPosition = GetEventPromptPosition(descendant)
+			if promptPosition then
+				local distanceSquared = (promptPosition - position).Magnitude ^ 2
+				if distanceSquared <= maxDistanceSquared and (not nearestDistance or distanceSquared < nearestDistance) then
+					nearestPrompt = descendant
+					nearestDistance = distanceSquared
+				end
+			end
+		end
+	end
+	return nearestPrompt
+end
+
+local TeleportEventCharacter
+
+local function PressEventPrompt(prompt)
+	if not prompt or not prompt.Parent or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then
+		return false
+	end
+
+	local firePrompt = ResolveFireProximityPrompt()
+	if firePrompt then
+		local ok = pcall(firePrompt, prompt, math.max(0, prompt.HoldDuration))
+		if ok then return true end
+	end
+
+	local began = pcall(function() prompt:InputHoldBegin() end)
+	if not began then return false end
+	task.wait(math.max(0, prompt.HoldDuration))
+	local ended = pcall(function() prompt:InputHoldEnd() end)
+	return ended
+end
+
+local function CashInEventGift()
+	local replicatedStorage = game:GetService("ReplicatedStorage")
+	local eventControllers = replicatedStorage:FindFirstChild("EventControllers")
+	local christmas = eventControllers and eventControllers:FindFirstChild("Christmas")
+	local cashInGift = christmas and christmas:FindFirstChild("CashInGift")
+	if not cashInGift or not cashInGift:IsA("RemoteFunction") then
+		warn("[MX6 Event] CashInGift remote was not found after reaching the hand-in point.")
+		return false
+	end
+	local ok, err = pcall(function() cashInGift:InvokeServer() end)
+	if not ok then warn("[MX6 Event] CashInGift failed:", err) end
+	return ok
+end
+
+local WaitForEventGiftDelay
+
+local function TeleportToEventPositionsAndPressPrompt()
+	if not Set.EventGiftFarm or not HubAlive() then return false end
+	if not TeleportEventCharacter(CFrame.new(EVENT_GIFT_STAGING)) then return false end
+	if not WaitForEventGiftDelay() then return false end
+	local characterAtStaging = Player.Character
+	local rootAtStaging = characterAtStaging and characterAtStaging:FindFirstChild("HumanoidRootPart")
+	if rootAtStaging and (rootAtStaging.Position - EVENT_GIFT_STAGING).Magnitude > 0.05 then
+		if not TeleportEventCharacter(CFrame.new(EVENT_GIFT_STAGING)) then return false end
+	end
+	if not Set.EventGiftFarm or not HubAlive() then return false end
+	if not TeleportEventCharacter(CFrame.new(EVENT_GIFT_DESTINATION)) then return false end
+	task.wait(0.1)
+
+	-- Keep the character root on the exact requested hand-in coordinate.
+	local character = Player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and (root.Position - EVENT_GIFT_DESTINATION).Magnitude > 0.05 then
+		if not TeleportEventCharacter(CFrame.new(EVENT_GIFT_DESTINATION)) then return false end
+	end
+	if not Set.EventGiftFarm or not HubAlive() then return false end
+
+	-- Search after arrival so streamed-in event prompts can be found at the destination.
+	local prompt = FindNearestEventPrompt(EVENT_GIFT_DESTINATION, EVENT_DESTINATION_PROMPT_RADIUS)
+	local promptPressed = false
+	if prompt then
+		local oldRequiresLineOfSight = prompt.RequiresLineOfSight
+		pcall(function() prompt.RequiresLineOfSight = false end)
+		local ok, pressed = pcall(PressEventPrompt, prompt)
+		if prompt.Parent then pcall(function() prompt.RequiresLineOfSight = oldRequiresLineOfSight end) end
+		promptPressed = ok and pressed == true
+		if not promptPressed then warn("[MX6 Event] ProximityPrompt press failed; trying CashInGift.") end
+	end
+	local cashInSucceeded = CashInEventGift()
+	return cashInSucceeded or promptPressed
+end
+
+WaitForEventGiftDelay = function()
+	local delaySeconds = math.max(0, tonumber(Set.EventGiftWait) or 15)
+	local deadline = os.clock() + delaySeconds
+	while HubAlive() and Set.EventGiftFarm and os.clock() < deadline do
+		task.wait(math.max(0, math.min(0.1, deadline - os.clock())))
+	end
+	return HubAlive() and Set.EventGiftFarm
+end
+
+local function GetEventHumanoidRootPart()
+	local character = Player.Character
+	return character and character:FindFirstChild("HumanoidRootPart") or nil
+end
+
+TeleportEventCharacter = function(cframe)
+	local root = GetEventHumanoidRootPart()
+	if not root then return false end
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = cframe
+	return true
+end
+
+local function RunEventGiftRoute(present, presentPrompt)
+	if Set.EventGiftBusy or not Set.EventGiftFarm or not HubAlive() then return end
+	Set.EventGiftBusy = true
+
+	local startingRoot = GetEventHumanoidRootPart()
+	local startingCFrame = startingRoot and startingRoot.CFrame
+	local ok, err = pcall(function()
+		if not startingCFrame or not present or not present.Parent then return end
+		local presentPosition = GetEventPromptPosition(presentPrompt) or GetEventWorldPosition(present)
+		if not presentPosition then return end
+		local currentPresentPosition = GetEventWorldPosition(present)
+		if not currentPresentPosition or not IsInsideFactoryPlate(currentPresentPosition) then return end
+
+		if not TeleportEventCharacter(CFrame.new(presentPosition + Vector3.new(0, 3, 0))) then return end
+		task.wait(0.1)
+		if not Set.EventGiftFarm or not PressEventPrompt(presentPrompt) then return end
+		EventGiftProcessed[present] = true
+
+		if not WaitForEventGiftDelay() then return end
+		if not TeleportToEventPositionsAndPressPrompt() then
+			warn("[MX6 Event] Could not hand in the gift. Returning to the starting position.")
+			return
+		end
+		WaitForEventGiftDelay()
+	end)
+
+	local returnRoot = GetEventHumanoidRootPart()
+	if startingCFrame and returnRoot then
+		pcall(function()
+			returnRoot.AssemblyLinearVelocity = Vector3.zero
+			returnRoot.AssemblyAngularVelocity = Vector3.zero
+			returnRoot.CFrame = startingCFrame
+		end)
+	end
+	Set.EventGiftBusy = false
+	if not ok then warn("[MX6 Event] Gift route error:", err) end
+end
+
 function Load()
+	if ManualLayoutImportBusy then return end
 	Set.LayoutLoading = true
 	Set.LayoutVerified = false
 	local expectedFinal = 0
@@ -3050,7 +3073,7 @@ function Load()
 				TeleportForLayoutLoad()
 				task.wait(0.1)
 				if Set.WithdrawBase then
-					Net:Invoke()
+					Net.DestroyAll:Invoke()
 					task.wait(0.15)
 				end
 				local exp2b = LoadOneLayout(Set.Layout2)
@@ -3150,7 +3173,7 @@ GetFurnace()
 if Ores then
 	Track(Ores.ChildAdded:Connect(function(Child)
 		if not HubAlive() then return end
-		if Set.OreTracking then AddTracker(Child) end
+		AddTracker(Child)
 		if Set.OreSize > 0 then 
 			Child.Size = Vector3.new(Set.OreSize,Set.OreSize,Set.OreSize)
 		end
@@ -3164,11 +3187,10 @@ if Ores then
 				end
 				return 
 			end
-			local shouldBoost, selectedMine = ShouldOreBoostThisOre(Child)
-			if not shouldBoost then
+			if not ShouldOreBoostThisOre(Child) then
 				return
 			end
-			StartOreBoost(Child, selectedMine)
+			StartOreBoost(Child)
 		elseif Set.FarmRp then
 			Sell(Child)
 		end
@@ -3333,9 +3355,7 @@ task.spawn(function()
 	end
 end)
 
-if Set.TrackBoxes then
-	for _, box in ipairs(Boxes:GetChildren()) do AddBoxTrack(box) end
-end
+for i,v in Boxes:GetChildren() do AddBoxTrack(v) end
 
 Track(Net.ItemObtained:Connect(function(Item,Amount)
 	if not HubAlive() then return end
@@ -3351,7 +3371,7 @@ end))
 
 Track(game.Workspace.Boxes.ChildAdded:Connect(function(Box)
 	if not HubAlive() then return end
-	if Set.TrackBoxes then AddBoxTrack(Box) end
+	AddBoxTrack(Box)
 end))
 
 local CharacterConnections = {}
@@ -3462,6 +3482,8 @@ function Hub.Unload()
 		S.OpenBoxes = false
 		S.AutoDrop = false
 		S.AutoFirePrompts = false
+		S.EventGiftFarm = false
+		S.EventGiftBusy = false
 		S.FarmRp = false
 		S.Rebirthing = false
 		S.LayoutLoading = false
@@ -3480,13 +3502,29 @@ function Hub.Unload()
 	table.clear(Hub.ConnectionIndices)
 
 	if Data then
-		ClearBoxTrackers()
-		ClearOreTrackers()
-		table.clear(Data.ActiveOreBoosts)
-		Data.ActiveOreBoostCount = 0
+		if Data.BoxTrackers then
+			for box, ui in pairs(Data.BoxTrackers) do
+				pcall(function() if ui then ui:Destroy() end end)
+				Data.BoxTrackers[box] = nil
+			end
+		end
+		if Data.OreConnections then
+			for ore, conns in pairs(Data.OreConnections) do
+				if type(conns) == "table" then
+					for _, c in pairs(conns) do
+						pcall(function() if c and c.Disconnect then c:Disconnect() end end)
+					end
+				end
+				Data.OreConnections[ore] = nil
+			end
+		end
+		if Data.OreTrackers then
+			for ore, ui in pairs(Data.OreTrackers) do
+				pcall(function() if ui then ui:Destroy() end end)
+				Data.OreTrackers[ore] = nil
+			end
+		end
 	end
-	table.clear(cachedBasePrompts)
-	ClearCharacterConnections()
 
 	pcall(function()
 		if Chat.OnIncomingMessage == Hub.ChatHandler then
@@ -3574,10 +3612,25 @@ task.spawn(function()
 					n, tostring(hasFire)
 					))
 			end
-			task.wait(0.5)
+			task.wait(0.08)
 		else
 			task.wait(0.3)
 		end
+	end
+end)
+
+task.spawn(function()
+	while HubAlive() do
+		if Set.EventGiftFarm and not Set.EventGiftBusy and not Set.Rebirthing and not Set.LayoutLoading then
+			local root = GetEventHumanoidRootPart()
+			if root then
+				local present, prompt = FindNearestCreatedPresent(root.Position)
+				if present and prompt then
+					RunEventGiftRoute(present, prompt)
+				end
+			end
+		end
+		task.wait(0.25)
 	end
 end)
 
