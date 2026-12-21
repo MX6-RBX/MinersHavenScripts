@@ -1,5 +1,5 @@
 --[[ This was made by MX6, and contributed by A4.
-     Merry Christmas!
+     MERRY CHRISTMAS 2K16
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
@@ -1010,15 +1010,18 @@ local function ConfirmCandyCollection()
 	if ok then lastCandyConfirm = os.clock() end
 end
 
+local FindHeldGift
+local EventGiftBoxWindow = false
+
 local function CollectBoxes()
 	if not HubAlive() then return end
-	if not Set.FarmBoxes or Set.Rebirthing or Set.LayoutLoading or Set.CollectingBoxes then return end
+	if not Set.FarmBoxes or Set.Rebirthing or Set.LayoutLoading or Set.CollectingBoxes or Set.EventGiftBusy or ((FindHeldGift and FindHeldGift()) and not EventGiftBoxWindow) then return end
 	if not Player.Character or not Player.Character:FindFirstChild("HumanoidRootPart") then return end
 	Set.CollectingBoxes = true
 	local ok, err = pcall(function()
 		local hrp = Player.Character.HumanoidRootPart
 		for _,v in Boxes:GetChildren() do
-			if not HubAlive() or not Set.FarmBoxes or Set.Rebirthing or Set.LayoutLoading then break end
+			if not HubAlive() or not Set.FarmBoxes or Set.Rebirthing or Set.LayoutLoading or Set.EventGiftBusy or ((FindHeldGift and FindHeldGift()) and not EventGiftBoxWindow) then break end
 			if not Player.Character or not Player.Character:FindFirstChild("HumanoidRootPart") then break end
 
 			local name = string.lower(v.Name or "")
@@ -1955,7 +1958,7 @@ local EventPage = MainUi:CreateTab("Event ")
 EventPage:CreateSection("Christmas Gift Route")
 EventPage:CreateParagraph({
 	Title = "Notes",
-	Content = "Pretty basic made tool to farm gifts. Would recommend turning on the base proximity for this. Will get gifts 99.9% of the time, Only tested at 5~ seconds! Already collected gifts that don't go through santa will not be retested, this was really rushed lol. (ONLY DO IN VIPS, DO NOT STACK OTHER STUFF BESIDE GIFT FARMING)"
+	Content = "Pretty basic made tool to farm gifts. Would recommend turning on the base proximity for this. Will get gifts 99.9% of the time, Only tested at 5~ seconds! Gifts still attached to your LeftHand will be retried until Santa accepts them. Box farming can run during the configured wait windows; the gift route takes priority during teleports. (ONLY DO IN VIPS)"
 })
 EventPage:CreateToggle({
 	Name = "Auto Christmas Gift Route",
@@ -2750,16 +2753,15 @@ local function FireOneProximityPrompt(prompt, fireFn)
 
 	if prompt.Enabled == false then return end
 
-	pcall(function()
-		prompt:InputHoldBegin()
-	end)
-	pcall(function()
-		prompt:InputHoldEnd()
-	end)
-
 	if fireFn then
-		pcall(fireFn, prompt)
-		pcall(fireFn, prompt, 1)
+		local fired = pcall(fireFn, prompt)
+		if fired then return end
+	end
+
+	local began = pcall(function() prompt:InputHoldBegin() end)
+	if began then
+		task.wait(math.max(0.1, prompt.HoldDuration))
+		pcall(function() prompt:InputHoldEnd() end)
 	end
 
 	pcall(function()
@@ -2776,9 +2778,18 @@ local function FireOneProximityPrompt(prompt, fireFn)
 	end)
 end
 
+local GetSiliconExcavatorPrompt
+
 local function FireBaseProximityPrompts()
 	if not Set.AutoFirePrompts or not HubAlive() then return end
 	if Set.Rebirthing or Set.LayoutLoading then return end
+	if Set.EventGiftFarm then
+		local prompt = GetSiliconExcavatorPrompt and GetSiliconExcavatorPrompt()
+		if prompt and prompt.Parent and prompt.Enabled then
+			pcall(FireOneProximityPrompt, prompt, ResolveFireProximityPrompt())
+		end
+		return
+	end
 
 	local fireFn = ResolveFireProximityPrompt()
 	local prompts = CollectBaseProximityPrompts()
@@ -2795,6 +2806,8 @@ local EVENT_GIFT_STAGING = Vector3.new(-73, 159, 541)
 local EVENT_GIFT_DESTINATION = Vector3.new(-63, 159, 561)
 local EVENT_DESTINATION_PROMPT_RADIUS = 80
 local EventGiftProcessed = setmetatable({}, {__mode = "k"})
+local EventGiftRetryAt = setmetatable({}, {__mode = "k"})
+local EventGiftCompletedJoints = setmetatable({}, {__mode = "k"})
 
 local function GetEventWorldPosition(instance)
 	if not instance then return nil end
@@ -2828,10 +2841,193 @@ local function IsInsideFactoryPlate(position)
 		and math.abs(localPosition.Z) <= halfSize.Z
 end
 
+local function GetOwnedSiliconExcavatorInternal()
+	local tycoon = GetPlayerTycoon() or Tycoon
+	local excavator = tycoon and tycoon:FindFirstChild("Silicon Excavator")
+	local model = excavator and excavator:FindFirstChild("Model")
+	local internal = model and model:FindFirstChild("Internal")
+	return internal and internal:IsA("BasePart") and internal or nil
+end
+
+GetSiliconExcavatorPrompt = function()
+	local internal = GetOwnedSiliconExcavatorInternal()
+	return internal and internal:FindFirstChildWhichIsA("ProximityPrompt", true) or nil
+end
+
+local EventGiftWeldTrackerHand
+local EventGiftLatestWeldJoint
+local EventGiftWeldAddedConnection
+
+local function TrackEventGiftWelds(leftHand)
+	if EventGiftWeldAddedConnection then
+		EventGiftWeldAddedConnection:Disconnect()
+		EventGiftWeldAddedConnection = nil
+	end
+	EventGiftWeldTrackerHand = leftHand
+	EventGiftLatestWeldJoint = nil
+	if not leftHand then return end
+	local recentObjectValue = Player:FindFirstChild("MostRecentObject")
+	local recentPresent = recentObjectValue and recentObjectValue.Value
+	if not recentPresent or recentPresent.Name ~= "CreatedPresent" then recentPresent = nil end
+	local matchingRecentPresentWeld
+
+	for _, descendant in ipairs(leftHand:GetDescendants()) do
+		if descendant.Name == "WeldJoint" then
+			EventGiftLatestWeldJoint = descendant
+			if recentPresent then
+				local part0, part1
+				pcall(function()
+					part0 = descendant.Part0
+					part1 = descendant.Part1
+				end)
+				local function connectsToRecentPresent(part)
+					return part and (part == recentPresent or part:IsDescendantOf(recentPresent) or recentPresent:IsDescendantOf(part))
+				end
+				if connectsToRecentPresent(part0) or connectsToRecentPresent(part1)
+					or recentPresent:IsDescendantOf(descendant) or descendant:IsDescendantOf(recentPresent) then
+					matchingRecentPresentWeld = descendant
+				end
+			end
+		end
+	end
+	if matchingRecentPresentWeld then EventGiftLatestWeldJoint = matchingRecentPresentWeld end
+	EventGiftWeldAddedConnection = leftHand.DescendantAdded:Connect(function(descendant)
+		if descendant.Name == "WeldJoint" then
+			EventGiftLatestWeldJoint = descendant
+		end
+	end)
+end
+
+local function TrackEventGiftCharacter(character)
+	local leftHand = character and (character:FindFirstChild("LeftHand") or character:WaitForChild("LeftHand", 10))
+	if character == Player.Character then TrackEventGiftWelds(leftHand) end
+end
+
+if Player.Character then task.spawn(TrackEventGiftCharacter, Player.Character) end
+Player.CharacterAdded:Connect(function(character)
+	task.spawn(TrackEventGiftCharacter, character)
+end)
+
+local function GetLatestEventGiftWeld(leftHand)
+	if EventGiftWeldTrackerHand ~= leftHand then
+		TrackEventGiftWelds(leftHand)
+	end
+	local joint = EventGiftLatestWeldJoint
+	if joint and joint:IsDescendantOf(leftHand) then return joint end
+	return nil
+end
+
+local function GetPartAttachedToEventWeld(joint, leftHand)
+	if not joint or not joint.Parent then return nil end
+	local part0, part1
+	pcall(function()
+		part0 = joint.Part0
+		part1 = joint.Part1
+	end)
+
+	local part0OnHand = part0 and (part0 == leftHand or part0:IsDescendantOf(leftHand))
+	local part1OnHand = part1 and (part1 == leftHand or part1:IsDescendantOf(leftHand))
+	local part
+	if part0OnHand and part1 and not part1OnHand then
+		part = part1
+	elseif part1OnHand and part0 and not part0OnHand then
+		part = part0
+	elseif part0 and part1 and not part0OnHand and not part1OnHand and part1 ~= leftHand then
+		part = part1
+	elseif part0 and part1 and not part0OnHand and not part1OnHand and part0 ~= leftHand then
+		part = part0
+	end
+	if part and part:IsA("BasePart") and part ~= leftHand then return part end
+	if part0 or part1 then return nil end
+
+	for _, descendant in ipairs(joint:GetDescendants()) do
+		if descendant:IsA("BasePart") and descendant ~= leftHand then return descendant end
+	end
+	return nil
+end
+
+FindHeldGift = function()
+	local character = Player.Character
+	local leftHand = character and character:FindFirstChild("LeftHand")
+	if not leftHand then return nil end
+
+	local joint = GetLatestEventGiftWeld(leftHand)
+	if not joint then return nil end
+	local giftPart = GetPartAttachedToEventWeld(joint, leftHand)
+	local completedPart = EventGiftCompletedJoints[joint]
+	if completedPart and (not giftPart or completedPart == giftPart) then return nil end
+	if giftPart then
+		EventGiftCompletedJoints[joint] = nil
+		return {Joint = joint, Part = giftPart}
+	end
+	return {Joint = joint, Part = nil, Pending = true}
+end
+
+local function WaitForNewestEventGiftPart(joint)
+	local canFarmBoxes = Set.EventGiftFarm and Set.FarmBoxes
+	if canFarmBoxes then
+		Set.EventGiftBusy = false
+		EventGiftBoxWindow = true
+	end
+	if Set.TestingMode then print("[MX6 Event] Newest WeldJoint has no connected part yet; waiting for it.") end
+
+	local gift
+	while HubAlive() and Set.EventGiftFarm do
+		local character = Player.Character
+		local leftHand = character and character:FindFirstChild("LeftHand")
+		if not leftHand or not joint:IsDescendantOf(leftHand) or GetLatestEventGiftWeld(leftHand) ~= joint then
+			break
+		end
+		local part = GetPartAttachedToEventWeld(joint, leftHand)
+		if part then
+			if EventGiftCompletedJoints[joint] ~= part then
+				EventGiftCompletedJoints[joint] = nil
+				gift = {Joint = joint, Part = part}
+				if Set.TestingMode then print("[MX6 Event] Newest WeldJoint is connected; continuing gift route.") end
+			end
+			break
+		end
+		task.wait(0.1)
+	end
+
+	EventGiftBoxWindow = false
+	if Set.EventGiftFarm then Set.EventGiftBusy = true end
+	while HubAlive() and Set.CollectingBoxes do task.wait(0.05) end
+	return gift
+end
+
+local function IsSameGiftHeld(gift)
+	if not gift or not gift.Joint or not gift.Part then return false end
+	local character = Player.Character
+	local leftHand = character and character:FindFirstChild("LeftHand")
+	if not leftHand or not gift.Joint:IsDescendantOf(leftHand) or not gift.Part.Parent then return false end
+	if GetLatestEventGiftWeld(leftHand) ~= gift.Joint then return false end
+	return GetPartAttachedToEventWeld(gift.Joint, leftHand) == gift.Part
+end
+
+local function WaitForHeldGift(timeout)
+	local deadline = os.clock() + (timeout or 5)
+	while HubAlive() and Set.EventGiftFarm and os.clock() < deadline do
+		local gift = FindHeldGift()
+		if gift then
+			if not gift.Part then return gift end
+			task.wait(0.15)
+			local confirmed = FindHeldGift()
+			if confirmed and confirmed.Joint == gift.Joint and confirmed.Part == gift.Part then
+				return gift
+			end
+		end
+		task.wait(0.05)
+	end
+	return nil
+end
+
 local function FindPromptUnder(root, nearPosition)
 	if not root then return nil end
 	local nearestPrompt, nearestDistance
-	for _, descendant in ipairs(root:GetDescendants()) do
+	local descendants = root:GetDescendants()
+	if root:IsA("ProximityPrompt") then table.insert(descendants, 1, root) end
+	for _, descendant in ipairs(descendants) do
 		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
 			local promptPosition = GetEventPromptPosition(descendant)
 			if promptPosition then
@@ -2848,8 +3044,9 @@ end
 
 local function FindNearestCreatedPresent(origin)
 	local nearestPresent, nearestPrompt, nearestDistance
-	for _, candidate in ipairs(game:GetService("Workspace"):GetChildren()) do
-		if candidate.Name == "CreatedPresent" and candidate.Parent and not EventGiftProcessed[candidate] then
+	for _, candidate in ipairs(game:GetService("Workspace"):GetDescendants()) do
+		local retryAt = EventGiftRetryAt[candidate] or 0
+		if candidate.Name == "CreatedPresent" and candidate.Parent and not EventGiftProcessed[candidate] and os.clock() >= retryAt then
 			local position = GetEventWorldPosition(candidate)
 			if position and IsInsideFactoryPlate(position) then
 				local prompt = FindPromptUnder(candidate, position)
@@ -2871,22 +3068,25 @@ local function FindNearestEventPrompt(position, maxDistance)
 	local workspaceService = game:GetService("Workspace")
 	local nearestPrompt, nearestDistance
 	local maxDistanceSquared = maxDistance * maxDistance
-	local searchRoot = workspaceService
 	local map = workspaceService:FindFirstChild("Map")
 	local santaModel = map and map:FindFirstChild("SantaModel", true)
-	if santaModel then searchRoot = santaModel end
-	for _, descendant in ipairs(searchRoot:GetDescendants()) do
-		if descendant:IsA("ProximityPrompt") and descendant.Enabled then
-			local promptPosition = GetEventPromptPosition(descendant)
-			if promptPosition then
-				local distanceSquared = (promptPosition - position).Magnitude ^ 2
-				if distanceSquared <= maxDistanceSquared and (not nearestDistance or distanceSquared < nearestDistance) then
-					nearestPrompt = descendant
-					nearestDistance = distanceSquared
+	local function scan(root)
+		if not root then return end
+		for _, descendant in ipairs(root:GetDescendants()) do
+			if descendant:IsA("ProximityPrompt") and descendant.Enabled then
+				local promptPosition = GetEventPromptPosition(descendant)
+				if promptPosition then
+					local distanceSquared = (promptPosition - position).Magnitude ^ 2
+					if distanceSquared <= maxDistanceSquared and (not nearestDistance or distanceSquared < nearestDistance) then
+						nearestPrompt = descendant
+						nearestDistance = distanceSquared
+					end
 				end
 			end
 		end
 	end
+	scan(santaModel)
+	if not nearestPrompt then scan(workspaceService) end
 	return nearestPrompt
 end
 
@@ -2899,7 +3099,7 @@ local function PressEventPrompt(prompt)
 
 	local firePrompt = ResolveFireProximityPrompt()
 	if firePrompt then
-		local ok = pcall(firePrompt, prompt, math.max(0, prompt.HoldDuration))
+		local ok = pcall(firePrompt, prompt)
 		if ok then return true end
 	end
 
@@ -2919,23 +3119,26 @@ local function CashInEventGift()
 		warn("[MX6 Event] CashInGift remote was not found after reaching the hand-in point.")
 		return false
 	end
-	local ok, err = pcall(function() cashInGift:InvokeServer() end)
-	if not ok then warn("[MX6 Event] CashInGift failed:", err) end
-	return ok
+	local ok, result = pcall(function() return cashInGift:InvokeServer() end)
+	if not ok then warn("[MX6 Event] CashInGift failed:", result) end
+	return ok and result == true
 end
 
 local WaitForEventGiftDelay
 
-local function TeleportToEventPositionsAndPressPrompt()
+local function TeleportToEventPositionsAndPressPrompt(heldGift)
 	if not Set.EventGiftFarm or not HubAlive() then return false end
+	if not IsSameGiftHeld(heldGift) then return true end
 	if not TeleportEventCharacter(CFrame.new(EVENT_GIFT_STAGING)) then return false end
 	if not WaitForEventGiftDelay() then return false end
+	if not IsSameGiftHeld(heldGift) then return true end
 	local characterAtStaging = Player.Character
 	local rootAtStaging = characterAtStaging and characterAtStaging:FindFirstChild("HumanoidRootPart")
 	if rootAtStaging and (rootAtStaging.Position - EVENT_GIFT_STAGING).Magnitude > 0.05 then
 		if not TeleportEventCharacter(CFrame.new(EVENT_GIFT_STAGING)) then return false end
 	end
 	if not Set.EventGiftFarm or not HubAlive() then return false end
+	if not IsSameGiftHeld(heldGift) then return true end
 	if not TeleportEventCharacter(CFrame.new(EVENT_GIFT_DESTINATION)) then return false end
 	task.wait(0.1)
 
@@ -2947,27 +3150,49 @@ local function TeleportToEventPositionsAndPressPrompt()
 	end
 	if not Set.EventGiftFarm or not HubAlive() then return false end
 
-	-- Search after arrival so streamed-in event prompts can be found at the destination.
-	local prompt = FindNearestEventPrompt(EVENT_GIFT_DESTINATION, EVENT_DESTINATION_PROMPT_RADIUS)
-	local promptPressed = false
-	if prompt then
-		local oldRequiresLineOfSight = prompt.RequiresLineOfSight
-		pcall(function() prompt.RequiresLineOfSight = false end)
-		local ok, pressed = pcall(PressEventPrompt, prompt)
-		if prompt.Parent then pcall(function() prompt.RequiresLineOfSight = oldRequiresLineOfSight end) end
-		promptPressed = ok and pressed == true
-		if not promptPressed then warn("[MX6 Event] ProximityPrompt press failed; trying CashInGift.") end
+	while Set.EventGiftFarm and HubAlive() and IsSameGiftHeld(heldGift) do
+		-- Search after arrival so streamed-in event prompts can be found at the destination.
+		local prompt = FindNearestEventPrompt(EVENT_GIFT_DESTINATION, EVENT_DESTINATION_PROMPT_RADIUS)
+		local promptPressed = false
+		if prompt then
+			local oldRequiresLineOfSight = prompt.RequiresLineOfSight
+			pcall(function() prompt.RequiresLineOfSight = false end)
+			local ok, pressed = pcall(PressEventPrompt, prompt)
+			if prompt.Parent then pcall(function() prompt.RequiresLineOfSight = oldRequiresLineOfSight end) end
+			promptPressed = ok and pressed == true
+			if not promptPressed then warn("[MX6 Event] ProximityPrompt press failed; trying CashInGift.") end
+		end
+		local cashInSucceeded = CashInEventGift()
+		if not (cashInSucceeded or promptPressed) then
+			if Set.TestingMode then warn("[MX6 Event] Gift is still attached; hand-in will retry after the wait time.") end
+		end
+		if not WaitForEventGiftDelay() then return false end
+		if not IsSameGiftHeld(heldGift) then
+			EventGiftCompletedJoints[heldGift.Joint] = heldGift.Part
+			return true
+		end
+		if cashInSucceeded then
+			EventGiftCompletedJoints[heldGift.Joint] = heldGift.Part
+			return true
+		end
 	end
-	local cashInSucceeded = CashInEventGift()
-	return cashInSucceeded or promptPressed
+	return not IsSameGiftHeld(heldGift)
 end
 
 WaitForEventGiftDelay = function()
 	local delaySeconds = math.max(0, tonumber(Set.EventGiftWait) or 15)
+	local canFarmBoxes = Set.EventGiftFarm and Set.FarmBoxes
+	if canFarmBoxes then
+		Set.EventGiftBusy = false
+		EventGiftBoxWindow = true
+	end
 	local deadline = os.clock() + delaySeconds
 	while HubAlive() and Set.EventGiftFarm and os.clock() < deadline do
 		task.wait(math.max(0, math.min(0.1, deadline - os.clock())))
 	end
+	EventGiftBoxWindow = false
+	if Set.EventGiftFarm then Set.EventGiftBusy = true end
+	while HubAlive() and Set.CollectingBoxes do task.wait(0.05) end
 	return HubAlive() and Set.EventGiftFarm
 end
 
@@ -2985,41 +3210,66 @@ TeleportEventCharacter = function(cframe)
 	return true
 end
 
-local function RunEventGiftRoute(present, presentPrompt)
+local function KeepNearSiliconExcavator()
+	local internal = GetOwnedSiliconExcavatorInternal()
+	local root = GetEventHumanoidRootPart()
+	if not internal or not root then return false end
+	local target = internal.CFrame + Vector3.new(0, 5, 0)
+	if (root.Position - target.Position).Magnitude > 10 then
+		return TeleportEventCharacter(target)
+	end
+	return true
+end
+
+local function RunEventGiftRoute(present, presentPrompt, heldGift)
 	if Set.EventGiftBusy or not Set.EventGiftFarm or not HubAlive() then return end
 	Set.EventGiftBusy = true
+	if Set.TestingMode and heldGift then print("[MX6 Event] LeftHand gift weld detected; starting hand-in route.") end
 
-	local startingRoot = GetEventHumanoidRootPart()
-	local startingCFrame = startingRoot and startingRoot.CFrame
 	local ok, err = pcall(function()
-		if not startingCFrame or not present or not present.Parent then return end
-		local presentPosition = GetEventPromptPosition(presentPrompt) or GetEventWorldPosition(present)
-		if not presentPosition then return end
-		local currentPresentPosition = GetEventWorldPosition(present)
-		if not currentPresentPosition or not IsInsideFactoryPlate(currentPresentPosition) then return end
-
-		if not TeleportEventCharacter(CFrame.new(presentPosition + Vector3.new(0, 3, 0))) then return end
-		task.wait(0.1)
-		if not Set.EventGiftFarm or not PressEventPrompt(presentPrompt) then return end
-		EventGiftProcessed[present] = true
-
-		if not WaitForEventGiftDelay() then return end
-		if not TeleportToEventPositionsAndPressPrompt() then
-			warn("[MX6 Event] Could not hand in the gift. Returning to the starting position.")
-			return
+		local gift = heldGift
+		local waitedAfterPickup = false
+		if gift and not gift.Part then
+			gift = WaitForNewestEventGiftPart(gift.Joint)
+			if not gift then return end
 		end
-		WaitForEventGiftDelay()
+		if not gift then
+			if not present or not present.Parent or not presentPrompt then return end
+			local currentPresentPosition = GetEventWorldPosition(present)
+			if not currentPresentPosition or not IsInsideFactoryPlate(currentPresentPosition) then return end
+			local promptPosition = GetEventPromptPosition(presentPrompt) or currentPresentPosition
+			if not TeleportEventCharacter(CFrame.new(promptPosition + Vector3.new(0, 3, 0))) then return end
+			task.wait(0.1)
+			if not Set.EventGiftFarm then return end
+			local pressed = PressEventPrompt(presentPrompt)
+			if pressed then
+				if not WaitForEventGiftDelay() then return end
+				waitedAfterPickup = true
+			end
+			gift = WaitForHeldGift(2)
+			if gift and not gift.Part then
+				gift = WaitForNewestEventGiftPart(gift.Joint)
+			end
+			if not gift then
+				EventGiftRetryAt[present] = os.clock() + 1.5
+				if Set.TestingMode then warn("[MX6 Event] Present pickup did not attach a gift; it will retry shortly.") end
+				return
+			end
+			EventGiftProcessed[present] = true
+		end
+
+		if not IsSameGiftHeld(gift) then return end
+
+		if not waitedAfterPickup and not WaitForEventGiftDelay() then return end
+		if not IsSameGiftHeld(gift) then return end
+		if not TeleportToEventPositionsAndPressPrompt(gift) then
+			warn("[MX6 Event] Could not hand in the gift. Keeping the gift route active for retry.")
+		end
 	end)
 
-	local returnRoot = GetEventHumanoidRootPart()
-	if startingCFrame and returnRoot then
-		pcall(function()
-			returnRoot.AssemblyLinearVelocity = Vector3.zero
-			returnRoot.AssemblyAngularVelocity = Vector3.zero
-			returnRoot.CFrame = startingCFrame
-		end)
-	end
+	EventGiftBoxWindow = false
 	Set.EventGiftBusy = false
+	if Set.EventGiftFarm and not FindHeldGift() then KeepNearSiliconExcavator() end
 	if not ok then warn("[MX6 Event] Gift route error:", err) end
 end
 
@@ -3621,12 +3871,18 @@ end)
 
 task.spawn(function()
 	while HubAlive() do
-		if Set.EventGiftFarm and not Set.EventGiftBusy and not Set.Rebirthing and not Set.LayoutLoading then
-			local root = GetEventHumanoidRootPart()
-			if root then
-				local present, prompt = FindNearestCreatedPresent(root.Position)
-				if present and prompt then
-					RunEventGiftRoute(present, prompt)
+		if Set.EventGiftFarm and not Set.EventGiftBusy and not Set.Rebirthing and not Set.LayoutLoading and not Set.CollectingBoxes then
+			local heldGift = FindHeldGift()
+			if heldGift then
+				RunEventGiftRoute(nil, nil, heldGift)
+			else
+				KeepNearSiliconExcavator()
+				local root = GetEventHumanoidRootPart()
+				if root then
+					local present, prompt = FindNearestCreatedPresent(root.Position)
+					if present and prompt then
+						RunEventGiftRoute(present, prompt, nil)
+					end
 				end
 			end
 		end
