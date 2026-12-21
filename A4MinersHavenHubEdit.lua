@@ -1,6 +1,6 @@
 --[[ This was made by MX6, and contributed by A4.
-     MERRY CHRISTMAS 2K16!!!
-... hey, wait! Where's everyone gone'? ... Bingo?!
+     MERRY CHRISTMAS!!! 2K16
+Hey.. wait... where's everyone gone? Bingo???
 ]]
 
 local ENV = (getgenv and getgenv()) or _G
@@ -758,20 +758,42 @@ local function IsLayoutFullyLoaded(tolerance)
 	return have >= math.max(1, math.floor(expected * tolerance))
 end
 
+local LayoutItemIndexFolder
+local LayoutItemIndex = {}
+
+local function GetLayoutItemIdForIndex(item)
+	local itemId = tonumber(item:GetAttribute("ItemId"))
+	if itemId then return itemId end
+	local idValue = item:FindFirstChild("ItemId")
+	return idValue and tonumber(idValue.Value) or nil
+end
+
+local function BuildLayoutItemIndex(items)
+	table.clear(LayoutItemIndex)
+	for _, item in ipairs(items:GetChildren()) do
+		LayoutItemIndex[item.Name] = item
+		local itemId = GetLayoutItemIdForIndex(item)
+		if itemId then LayoutItemIndex[tostring(itemId)] = item end
+	end
+	LayoutItemIndexFolder = items
+end
+
 local function ResolveLayoutItem(identifier)
 	local items = game:GetService("ReplicatedStorage"):FindFirstChild("Items")
 	if not items or identifier == nil then return nil end
-	local item = items:FindFirstChild(tostring(identifier))
+	if LayoutItemIndexFolder ~= items then BuildLayoutItemIndex(items) end
+	local key = tostring(identifier)
+	local item = LayoutItemIndex[key]
+	if item and item.Parent == items then return item end
+	item = items:FindFirstChild(key)
 	if item then return item end
 	local wantedId = tonumber(identifier)
 	if not wantedId then return nil end
 	for _, candidate in ipairs(items:GetChildren()) do
-		local itemId = tonumber(candidate:GetAttribute("ItemId"))
-		if not itemId then
-			local idValue = candidate:FindFirstChild("ItemId")
-			if idValue then itemId = tonumber(idValue.Value) end
+		if GetLayoutItemIdForIndex(candidate) == wantedId then
+			LayoutItemIndex[key] = candidate
+			return candidate
 		end
-		if itemId == wantedId then return candidate end
 	end
 	return nil
 end
@@ -847,22 +869,50 @@ local function ReportLayoutResult(label, expected, placed, firstIssue)
 	if Set.TestingMode then warn(label .. ": " .. message) end
 end
 
+local function ImportLayout(entries, getEntry)
+	local queue = {}
+	if #entries > 0 then
+		for _, entry in ipairs(entries) do table.insert(queue, entry) end
+	else
+		for _, entry in pairs(entries) do table.insert(queue, entry) end
+	end
+	local expected = #queue
+	if expected == 0 then return 0 end
+
+	local nextIndex, placed, firstIssue = 1, 0, nil
+	local workers = math.min(32, expected)
+	local finished = 0
+	for _ = 1, workers do
+		task.spawn(function()
+			while HubAlive() do
+				local index = nextIndex
+				nextIndex += 1
+				if index > expected then break end
+				local callOk, result, issue = pcall(function()
+					local identifier, position = getEntry(queue[index])
+					return PlaceLayoutEntry(identifier, position)
+				end)
+				if callOk and result then
+					placed += 1
+				elseif not firstIssue then
+					firstIssue = callOk and issue or result
+				end
+			end
+			finished += 1
+		end)
+	end
+	while finished < workers and HubAlive() do task.wait() end
+	local settled = placed > 0 and WaitForLayoutSettle(12, math.max(1, math.floor(placed * 0.5))) or 0
+	local finalCount = math.max(placed, settled)
+	ReportLayoutResult("Layout import", expected, finalCount, firstIssue)
+	return finalCount
+end
+
 local function LoadExternlLayout(Layout)
 	if type(Layout) ~= "table" then return 0 end
-	local expected, placed, firstIssue = TableEntryCount(Layout), 0, nil
-	for _, entry in ipairs(Layout) do
-		if type(entry) == "table" then
-			local identifier = entry.Name or entry.ItemId or entry[1]
-			local position = entry.Pos or entry.CFrame or entry[2]
-			local ok, issue = PlaceLayoutEntry(identifier, position)
-			if ok then placed += 1 elseif not firstIssue then firstIssue = issue end
-			task.wait(0.05)
-		end
-	end
-	local settled = 0
-	if placed > 0 then settled = WaitForLayoutSettle(20, math.max(1, math.floor(placed * 0.5))) end
-	ReportLayoutResult("Layout import", expected, math.max(placed, settled), firstIssue)
-	return math.max(placed, settled)
+	return ImportLayout(Layout, function(entry)
+		return entry.Name or entry.ItemId or entry[1], entry.Pos or entry.CFrame or entry[2]
+	end)
 end
 
 local function LoadStringLayout(String)
@@ -877,21 +927,10 @@ local function LoadStringLayout(String)
 		entries = Layout.Items
 		coordinateMode = tonumber(Layout.Version) >= 3 and "legacy" or "local"
 	end
-	local expected, placed, firstIssue = TableEntryCount(entries), 0, nil
-	for _, entry in ipairs(entries) do
-		if type(entry) == "table" then
-			local identifier = entry[1] or entry.Name or entry.ItemId
-			local position = entry[2] or entry.Pos or entry.CFrame
-			local ok, issue = PlaceLayoutEntry(identifier, position)
-			if ok then placed += 1 elseif not firstIssue then firstIssue = issue end
-			task.wait(0.05)
-		end
-	end
-	local settled = 0
-	if placed > 0 then settled = WaitForLayoutSettle(20, math.max(1, math.floor(placed * 0.5))) end
-	local finalCount = math.max(placed, settled)
-	ReportLayoutResult("Layout import", expected, finalCount, firstIssue)
-	if Set.TestingMode then print("LoadStringLayout settled:", settled, "/", expected, "placed:", placed) end
+	local finalCount = ImportLayout(entries, function(entry)
+		return entry[1] or entry.Name or entry.ItemId, entry[2] or entry.Pos or entry.CFrame
+	end)
+	if Set.TestingMode then print("LoadStringLayout settled:", finalCount) end
 	return finalCount
 end
 local ManualLayoutImportBusy = false
