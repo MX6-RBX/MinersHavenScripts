@@ -421,7 +421,7 @@ end
 local Networking = game:GetService("ReplicatedStorage"):WaitForChild("Modules"):WaitForChild("Networking")
 local Jolt = require(Networking:WaitForChild("Jolt"))
 local Net = {}
-for _, remoteName in ipairs({"BuyItem", "CraftsmanEvents", "DestroyAll", "ItemObtained", "MysteryBox", "PlaceItem", "PlaySolo", "Rebirth", "RemoteDrop"}) do
+for _, remoteName in ipairs({"BuyItem", "CraftsmanEvents", "DestroyAll", "DestroyItem", "ItemObtained", "MysteryBox", "PlaceItem", "PlaySolo", "Rebirth", "RemoteDrop"}) do
 	Net[remoteName] = Jolt.Client(remoteName)
 end
 local Layouts = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("Placement"):WaitForChild("Layouts")
@@ -508,6 +508,8 @@ local Set = {
 	AutoFirePrompts = false,
 	EventGiftFarm = false,
 	EventGiftWait = 15,
+	EventGiftRerollLow = false,
+	EventGiftMinValue = 65,
 	EventGiftBusy = false,
 	StopSlipstream = "None",
 
@@ -1998,7 +2000,7 @@ local EventPage = MainUi:CreateTab("Event ")
 EventPage:CreateSection("Christmas Gift Route")
 EventPage:CreateParagraph({
 	Title = "Notes",
-	Content = "Pretty basic made tool to farm gifts. Would recommend turning on the base proximity for this. Will get gifts 99.9% of the time, Only tested at 5~ seconds! Gifts still attached to your LeftHand will be retried until Santa accepts them. Box farming can run during the configured wait windows; the gift route takes priority during teleports. (ONLY DO IN VIPS)"
+	Content = "Pretty basic made tool to farm gifts. Would recommend turning on the base proximity for this. Will get gifts 99.9% of the time, Only tested at 5~ seconds! Gifts still attached to your LeftHand will be retried until Santa accepts them. Box farming can run during the configured wait windows; the gift route takes priority during teleports. Optional low-value reroll removes and re-places Present Center using its saved layout position. (ONLY DO IN VIPS)"
 })
 EventPage:CreateToggle({
 	Name = "Auto Christmas Gift Route",
@@ -2019,6 +2021,27 @@ EventPage:CreateSlider({
 	Callback = function(Value)
 		Set.EventGiftWait = math.max(0, tonumber(Value) or 15)
 		if Set.TestingMode then print("Christmas Gift Route wait:", Set.EventGiftWait) end
+	end,
+})
+EventPage:CreateToggle({
+	Name = "Reroll gifts below target value",
+	CurrentValue = Set.EventGiftRerollLow,
+	Flag = "EventGiftRerollLow",
+	Callback = function(Value)
+		Set.EventGiftRerollLow = Value == true
+		if Set.TestingMode then print("Reroll low-value gifts:", Set.EventGiftRerollLow) end
+	end,
+})
+EventPage:CreateSlider({
+	Name = "Minimum gift value",
+	Range = {0, 65},
+	Increment = 1,
+	Suffix = "value",
+	CurrentValue = Set.EventGiftMinValue,
+	Flag = "EventGiftMinValue",
+	Callback = function(Value)
+		Set.EventGiftMinValue = math.max(0, tonumber(Value) or 65)
+		if Set.TestingMode then print("Minimum accepted gift value:", Set.EventGiftMinValue) end
 	end,
 })
 
@@ -3298,6 +3321,72 @@ local function KeepNearSiliconExcavator()
 	return true
 end
 
+local PresentCenterRerollBusy = false
+local EventGiftValueReadWarned = setmetatable({}, {__mode = "k"})
+local EventGiftRerollWarned = setmetatable({}, {__mode = "k"})
+
+local function ReadPresentValue(instance)
+	if not instance then return nil end
+	local attributeValue = tonumber(instance:GetAttribute("PresentValue"))
+	if attributeValue then return attributeValue end
+	local valueObject = instance:FindFirstChild("PresentValue", true)
+	if valueObject then
+		if valueObject:IsA("ValueBase") then return tonumber(valueObject.Value) end
+		if valueObject:IsA("TextLabel") or valueObject:IsA("TextButton") then
+			local textValue = tostring(valueObject.Text or ""):gsub(",", "")
+			return tonumber(textValue:match("[-%d%.]+"))
+		end
+	end
+	return nil
+end
+
+local function WaitForCreatedPresentValue(present, timeout)
+	local deadline = os.clock() + (timeout or 1)
+	while HubAlive() and present and present.Parent and os.clock() <= deadline do
+		local value = ReadPresentValue(present)
+		if value ~= nil then return value end
+		task.wait(0.1)
+	end
+	return nil
+end
+
+local function RerollPresentCenter()
+	if PresentCenterRerollBusy then return false, "reroll already running" end
+	PresentCenterRerollBusy = true
+	local callOk, rerolled, issue = pcall(function()
+		local tycoon = GetPlayerTycoon()
+		local base = tycoon and tycoon:FindFirstChild("Base")
+		local center = tycoon and tycoon:FindFirstChild("Present Center")
+		local hitbox = center and center:FindFirstChild("Hitbox")
+		local itemId = center and GetLayoutItemIdForIndex(center)
+		if not tycoon or not base or not center or not hitbox or not hitbox:IsA("BasePart") or not itemId then
+			return false, "Present Center layout data is incomplete"
+		end
+		local relativeCFrame = hitbox.CFrame - base.Position
+		local destroyOk, destroyResult = pcall(function() return Net.DestroyItem:Invoke(center) end)
+		if not destroyOk then return false, "DestroyItem failed: " .. tostring(destroyResult) end
+		if not destroyResult then return false, "DestroyItem rejected Present Center" end
+		pcall(function() center:Destroy() end)
+
+		local removedDeadline = os.clock() + 2
+		while tycoon:FindFirstChild("Present Center") == center and os.clock() < removedDeadline do task.wait(0.05) end
+		if tycoon:FindFirstChild("Present Center") == center then return false, "Present Center did not remove" end
+
+		local placed, placeIssue = PlaceLayoutEntry(itemId, relativeCFrame)
+		if not placed then return false, "Present Center placement failed: " .. tostring(placeIssue) end
+		local placedDeadline = os.clock() + 2
+		while os.clock() < placedDeadline do
+			local replacement = tycoon:FindFirstChild("Present Center")
+			if replacement and replacement ~= center then return true end
+			task.wait(0.05)
+		end
+		return false, "replacement Present Center did not appear"
+	end)
+	PresentCenterRerollBusy = false
+	if not callOk then return false, tostring(rerolled) end
+	return rerolled == true, issue
+end
+
 local function RunEventGiftRoute(present, presentPrompt, heldGift)
 	if Set.EventGiftBusy or not Set.EventGiftFarm or not HubAlive() then return end
 	Set.EventGiftBusy = true
@@ -3306,6 +3395,31 @@ local function RunEventGiftRoute(present, presentPrompt, heldGift)
 	local ok, err = pcall(function()
 		local gift = heldGift
 		local waitedAfterPickup = false
+		if not gift and present and Set.EventGiftRerollLow then
+			local presentValue = WaitForCreatedPresentValue(present, 1)
+			if presentValue == nil then
+				EventGiftRetryAt[present] = os.clock() + 1
+				if Set.TestingMode and not EventGiftValueReadWarned[present] then
+					EventGiftValueReadWarned[present] = true
+					warn("[MX6 Event] CreatedPresent has no readable PresentValue yet; postponing this gift.")
+				end
+				return
+			end
+			if presentValue < (tonumber(Set.EventGiftMinValue) or 65) then
+				local rerolled, rerollIssue = RerollPresentCenter()
+				if rerolled then
+					EventGiftProcessed[present] = true
+					if Set.TestingMode then print("[MX6 Event] Rerolled low gift value", presentValue) end
+				else
+					EventGiftRetryAt[present] = os.clock() + 2
+					if not EventGiftRerollWarned[present] then
+						EventGiftRerollWarned[present] = true
+						warn("[MX6 Event] Could not reroll low-value gift:", rerollIssue)
+					end
+				end
+				return
+			end
+		end
 		if gift then EventGiftInProgress = gift end
 		if gift and not gift.Part then
 			gift = WaitForNewestEventGiftPart(gift.Joint)
