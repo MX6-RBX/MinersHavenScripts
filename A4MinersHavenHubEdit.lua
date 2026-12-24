@@ -2012,7 +2012,7 @@ EventPage:CreateToggle({
 	end,
 })
 EventPage:CreateSlider({
- Name = "Wait time",
+	Name = "Wait time",
 	Range = {0, 60},
 	Increment = 1,
 	Suffix = "seconds",
@@ -3432,7 +3432,7 @@ local function RunEventGiftRoute(present, presentPrompt, heldGift)
 			if not currentPresentPosition or not IsInsideFactoryPlate(currentPresentPosition) then return end
 			local promptPosition = GetEventPromptPosition(presentPrompt) or currentPresentPosition
 			if not TeleportEventCharacter(CFrame.new(promptPosition + Vector3.new(0, 3, 0))) then return end
-			task.wait(0.1)
+			task.wait(0.5)
 			if not Set.EventGiftFarm then return end
 			local pressed = PressEventPrompt(presentPrompt, function()
 				local currentGift = FindHeldGift()
